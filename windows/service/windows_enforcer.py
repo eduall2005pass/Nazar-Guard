@@ -232,23 +232,39 @@ def apply_firewall_dot_block(enabled: bool, logger: logging.Logger) -> None:
         logger.warning("Failed to add firewall rule: %s", result.stderr.strip() or result.stdout.strip())
 
 
-def enforce_system_dns(bind_ip: str, logger: logging.Logger) -> None:
-    """Ensure every active non-loopback network adapter (incl. USB tethering) uses local DNS."""
-    ip = str(bind_ip or "127.0.0.1").strip()
-    if not re.match(r"^\d{1,3}(?:\.\d{1,3}){3}$", ip):
+def enforce_system_dns(
+    bind_ip: str,
+    logger: logging.Logger,
+    bind_ipv6: str = "::1",
+) -> None:
+    """Ensure every active non-loopback network adapter (incl. USB tethering) uses local IPv4 & IPv6 DNS."""
+    ip4 = str(bind_ip or "127.0.0.1").strip()
+    if not re.match(r"^\d{1,3}(?:\.\d{1,3}){3}$", ip4):
         return
+    ip6 = str(bind_ipv6 or "::1").strip()
+    if not re.match(r"^[0-9a-fA-F:]+$", ip6) or ":" not in ip6:
+        ip6 = "::1"
     ps_script = (
-        f"$target = @('{ip}'); "
+        f"$target4 = @('{ip4}'); "
+        f"$target6 = @('{ip6}'); "
         "$changed = $false; "
         "$adapters = Get-NetAdapter -ErrorAction SilentlyContinue | "
         "Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual' }; "
         "foreach ($a in $adapters) { "
-        "$cur = @((Get-DnsClientServerAddress -InterfaceIndex $a.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).ServerAddresses); "
-        "if (($cur -join ',') -ne ($target -join ',')) { "
-        "Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ServerAddresses $target -ErrorAction SilentlyContinue; "
-        "Write-Output $a.Name; "
-        "$changed = $true "
-        "} }; "
+        "$adapterChanged = $false; "
+        "$cur4 = @((Get-DnsClientServerAddress -InterfaceIndex $a.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).ServerAddresses); "
+        "if (($cur4 -join ',') -ne ($target4 -join ',')) { "
+        "Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ServerAddresses $target4 -ErrorAction SilentlyContinue; "
+        "$adapterChanged = $true "
+        "}; "
+        "$cur6 = @((Get-DnsClientServerAddress -InterfaceIndex $a.ifIndex -AddressFamily IPv6 -ErrorAction SilentlyContinue).ServerAddresses); "
+        "$v6Bound = Get-NetAdapterBinding -InterfaceIndex $a.ifIndex -ComponentID ms_tcpip6 -ErrorAction SilentlyContinue; "
+        "if (($cur6.Count -gt 0 -or ($v6Bound -and $v6Bound.Enabled)) -and (($cur6 -join ',') -ne ($target6 -join ','))) { "
+        "Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ServerAddresses $target6 -ErrorAction SilentlyContinue; "
+        "$adapterChanged = $true "
+        "}; "
+        "if ($adapterChanged) { Write-Output $a.Name; $changed = $true } "
+        "}; "
         "if ($changed) { Clear-DnsClientCache -ErrorAction SilentlyContinue }"
     )
     try:
@@ -262,6 +278,6 @@ def enforce_system_dns(bind_ip: str, logger: logging.Logger) -> None:
         )
         updated = [line.strip() for line in (res.stdout or "").splitlines() if line.strip()]
         if updated:
-            logger.info("Enforced local DNS %s on adapter(s): %s", ip, ", ".join(updated))
+            logger.info("Enforced local DNS (%s, %s) on adapter(s): %s", ip4, ip6, ", ".join(updated))
     except Exception as exc:
         logger.warning("Failed enforcing system DNS on active adapters: %s", exc)

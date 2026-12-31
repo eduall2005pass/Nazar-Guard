@@ -266,6 +266,12 @@ class _ThreadedUDPServer(socketserver.ThreadingMixIn, socketserver.UDPServer):
     daemon_threads = True
 
 
+class _ThreadedUDPServerV6(socketserver.ThreadingMixIn, socketserver.UDPServer):
+    address_family = socket.AF_INET6
+    allow_reuse_address = True
+    daemon_threads = True
+
+
 class LocalDnsServer:
     """Managed threaded UDP DNS filtering server."""
 
@@ -286,6 +292,8 @@ class LocalDnsServer:
         self.logger = logger or logging.getLogger("NazarGuardDNS")
         self._server: Optional[_ThreadedUDPServer] = None
         self._thread: Optional[threading.Thread] = None
+        self._server_v6: Optional[_ThreadedUDPServerV6] = None
+        self._thread_v6: Optional[threading.Thread] = None
         self.blocked_queries = 0
         self.allowed_queries = 0
         self._cache = _DnsCache()
@@ -345,6 +353,23 @@ class LocalDnsServer:
             daemon=True,
         )
         self._thread.start()
+
+        # Also bind IPv6 loopback so Windows IPv6 DNS queries to ::1 are filtered immediately.
+        if self.bind_ip == "127.0.0.1":
+            try:
+                self._server_v6 = _ThreadedUDPServerV6(("::1", actual_port), Handler)
+                self._thread_v6 = threading.Thread(
+                    target=self._server_v6.serve_forever,
+                    name="NazarGuardDNSv6",
+                    daemon=True,
+                )
+                self._thread_v6.start()
+                self.logger.info("Local DNS filter server also listening on [::1]:%d", actual_port)
+            except OSError as exc:
+                self._server_v6 = None
+                self._thread_v6 = None
+                self.logger.warning("IPv6 loopback DNS bind skipped ([::1]:%d): %s", actual_port, exc)
+
         self.logger.info(
             "Local DNS filter server listening on %s:%d (upstreams: %s)",
             self.bind_ip,
@@ -361,3 +386,10 @@ class LocalDnsServer:
         if self._thread is not None:
             self._thread.join(timeout=5)
             self._thread = None
+        if self._server_v6 is not None:
+            self._server_v6.shutdown()
+            self._server_v6.server_close()
+            self._server_v6 = None
+        if self._thread_v6 is not None:
+            self._thread_v6.join(timeout=5)
+            self._thread_v6 = None
