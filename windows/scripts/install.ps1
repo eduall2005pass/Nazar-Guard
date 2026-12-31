@@ -190,7 +190,7 @@ Write-Host "[OK] Installed core application files to $InstallDir (EXE mode: $Use
 foreach ($dir in @($DataDir, $ConfigDir, $CacheDir, $LogDir, $PublicDir)) {
     New-Item -Path $dir -ItemType Directory -Force | Out-Null
 }
-foreach ($file in @("config.json", "manual_domains.txt", "keywords.txt", "allowlist.txt")) {
+foreach ($file in @("config.json", "manual_domains.txt", "keywords.txt", "allowlist.txt", "url_blocklist.txt", "url_allowlist.txt", "extension_allowlist.txt")) {
     $dest = Join-Path $ConfigDir $file
     if (-not (Test-Path $dest)) {
         Copy-Item -Path (Join-Path $ProjectRoot "config\$file") -Destination $dest -Force
@@ -199,6 +199,15 @@ foreach ($file in @("config.json", "manual_domains.txt", "keywords.txt", "allowl
         Write-Host "[KEEP] Existing config preserved: $dest" -ForegroundColor DarkGray
     }
 }
+
+# Upgrades keep keywords.txt, so append any default keyword it is missing
+$KwDest = Join-Path $ConfigDir "keywords.txt"
+$have = @(Get-Content $KwDest -Encoding UTF8)
+$missing = @(Get-Content (Join-Path $ProjectRoot "config\keywords.txt") -Encoding UTF8 | Where-Object { $_ -and ($_ -notmatch "^#") -and ($have -notcontains $_) })
+if ($missing.Count -gt 0) { Add-Content -Path $KwDest -Value (@("") + $missing) -Encoding UTF8 }
+
+# Remove per-user Edge policies that conflict with the machine policies (backup first)
+& (Join-Path $PSScriptRoot "migrate-user-policies.ps1") -BackupDir (Join-Path $DataDir "backup")
 
 # 4. Optionally copy Edge extension + read-only Native Messaging Host
 if ($InstallExtension) {

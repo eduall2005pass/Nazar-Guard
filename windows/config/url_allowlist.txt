@@ -1,0 +1,7 @@
+youtube.com
+googlevideo.com
+ytimg.com
+youtubei.googleapis.com
+3d4medical.com
+elsevier.com
+auth0.com

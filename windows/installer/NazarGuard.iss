@@ -44,6 +44,7 @@ Source: "..\dist\NazarGuardHost.exe";    DestDir: "{tmp}\ngpkg\dist"; Flags: ign
 ; Stage config templates, scripts, and optional extension assets for install.ps1
 Source: "..\config\*"; DestDir: "{tmp}\ngpkg\config"; Flags: ignoreversion deleteafterinstall
 Source: "..\scripts\install.ps1";         DestDir: "{tmp}\ngpkg\scripts"; Flags: ignoreversion deleteafterinstall
+Source: "..\scripts\migrate-user-policies.ps1"; DestDir: "{tmp}\ngpkg\scripts"; Flags: ignoreversion deleteafterinstall
 Source: "..\scripts\uninstall.ps1";       DestDir: "{tmp}\ngpkg\scripts"; Flags: ignoreversion deleteafterinstall
 Source: "..\scripts\verify-security.ps1"; DestDir: "{tmp}\ngpkg\scripts"; Flags: ignoreversion deleteafterinstall
 Source: "..\..\extension\*"; DestDir: "{tmp}\ngpkg\extension"; Flags: ignoreversion recursesubdirs createallsubdirs deleteafterinstall; Tasks: installextension

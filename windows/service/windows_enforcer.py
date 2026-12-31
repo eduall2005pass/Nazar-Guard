@@ -19,10 +19,12 @@ from .blocklist_engine import (
     build_managed_hosts_content,
     strip_managed_hosts_section,
     write_text_atomic,
+    read_list_file,
 )
 
 HOSTS_PATH = Path(r"C:\Windows\System32\drivers\etc\hosts")
 EDGE_POLICY_SUBKEY = r"SOFTWARE\Policies\Microsoft\Edge"
+POLICY_LIST_DIR = Path(r"C:\ProgramData\NazarGuard\config")
 EDGE_URL_BLOCKLIST_SUBKEY = r"SOFTWARE\Policies\Microsoft\Edge\URLBlocklist"
 FIREWALL_DOT_RULE_NAME = "NazarGuard - Block Bypass DNS-over-TLS (TCP 853)"
 EXT_ID_RE = re.compile(r"^[a-p]{32}$")
@@ -90,6 +92,8 @@ def apply_edge_policies(config: dict, keywords: List[str], logger: logging.Logge
             winreg.SetValueEx(key, "DeveloperToolsAvailability", 0, winreg.REG_DWORD, 2)
         if ep.get("force_google_safesearch", True):
             winreg.SetValueEx(key, "ForceGoogleSafeSearch", 0, winreg.REG_DWORD, 1)
+        if ep.get("force_bing_safesearch_strict", True):
+            winreg.SetValueEx(key, "ForceBingSafeSearch", 0, winreg.REG_DWORD, 2)
         if ep.get("force_youtube_restrict_strict", True):
             winreg.SetValueEx(key, "ForceYouTubeRestrict", 0, winreg.REG_DWORD, 2)
 
@@ -125,39 +129,36 @@ def apply_edge_policies(config: dict, keywords: List[str], logger: logging.Logge
                 json.dumps(ext_settings, separators=(",", ":")),
             )
 
-    # Rebuild URLBlocklist subkey for edge://extensions and keyword patterns.
-    entries: List[str] = []
+    # Keywords are NOT written to URLBlocklist (Edge ignores *word* patterns and caps it
+    # at 1000); the title agent and the extension enforce them.
+    block = read_policy_list("url_blocklist.txt")
     if ep.get("block_extensions_page", False):
-        entries.append("edge://extensions")
-    if ep.get("apply_keyword_url_blocklist", True):
-        for kw in keywords[:950]:  # Edge policy list safety cap
-            entries.append(f"*{kw}*")
+        block.insert(0, "edge://extensions")
+    if len(block) > 1000:
+        logger.warning("URLBlocklist has %d entries; Edge ignores those after 1000.", len(block))
+    write_policy_list("URLBlocklist", block)
+    write_policy_list("URLAllowlist", read_policy_list("url_allowlist.txt"))
+    extensions = read_policy_list("extension_allowlist.txt")
+    write_policy_list("ExtensionInstallAllowlist", extensions, keep_existing=True)
 
-    with winreg.CreateKeyEx(
-        winreg.HKEY_LOCAL_MACHINE,
-        EDGE_URL_BLOCKLIST_SUBKEY,
-        0,
-        winreg.KEY_READ | winreg.KEY_SET_VALUE,
-    ) as bl_key:
-        # Clear previous numbered values owned by Nazar Guard.
-        existing_names = []
-        idx = 0
-        while True:
-            try:
-                name, _, _ = winreg.EnumValue(bl_key, idx)
-                existing_names.append(name)
-                idx += 1
-            except OSError:
-                break
-        for name in existing_names:
-            try:
-                winreg.DeleteValue(bl_key, name)
-            except OSError:
-                pass
-        for i, pattern in enumerate(entries, start=1):
-            winreg.SetValueEx(bl_key, str(i), 0, winreg.REG_SZ, pattern)
+    logger.info("Applied Microsoft Edge policies (%d URLBlocklist entries).", len(block))
 
-    logger.info("Applied Microsoft Edge policies (%d URLBlocklist entries).", len(entries))
+
+def read_policy_list(name: str) -> List[str]:
+    return read_list_file(POLICY_LIST_DIR / name)
+
+
+def write_policy_list(policy: str, entries: List[str], keep_existing: bool = False) -> None:
+    """Write a numbered list policy under HKLM, replacing it unless keep_existing."""
+    with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, f"{EDGE_POLICY_SUBKEY}\\{policy}", 0,
+                            winreg.KEY_READ | winreg.KEY_SET_VALUE) as key:
+        existing = [winreg.EnumValue(key, i) for i in range(winreg.QueryInfoKey(key)[1])]
+        if keep_existing:
+            entries = list(dict.fromkeys([value for _, value, _ in existing] + entries))
+        for name, _, _ in existing:
+            winreg.DeleteValue(key, name)
+        for number, entry in enumerate(entries, start=1):
+            winreg.SetValueEx(key, str(number), 0, winreg.REG_SZ, entry)
 
 
 def apply_firewall_dot_block(enabled: bool, logger: logging.Logger) -> None:

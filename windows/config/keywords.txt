@@ -1,7 +1,104 @@
-# Administrator-managed URL keyword blocklist.
-# Applied via Microsoft Edge URLBlocklist policy (*<keyword>*).
-# WARNING: Edge URLBlocklist uses substring matching. Avoid short ambiguous
-# words like "sex", "ass", or "hot" to prevent false positives on normal sites.
-# Prefer specific adult terms or unambiguous phrases.
-# Example:
-# adult-example-term
+# Blocked keywords, one per line. No 1,000 limit: used by the window title agent and the extension.
+# Whole words only; spaces also match + - _ . in titles.
+adult content
+18+ content
+sexy dance
+seductive dance
+seductive video
+hot dance
+sensual dance
+sexy performance
+seductive performance
+adult dance
+erotic dance
+item song
+item number
+item dance
+nsfw
+bollywood item song
+bengali item song
+hot item song
+item song compilation
+desi item dance
+item girl performance
+sensual music video
+pornography
+striptease
+strip dance
+stripping video
+undressing video
+nude dance
+naked dance
+porn video
+adult strip show
+nude performance
+topless performance
+lingerie reveal
+sexy reels
+hot reels
+seductive reels
+adult shorts
+sexy shorts
+sensual shorts
+xxx video
+hot dance compilation
+sexy dance compilation
+adult dance compilation
+provocative dance
+explicit adult scenes
+uncensored adult scenes
+adult movie scenes
+erotic movie
+erotic clips
+adult scene compilation
+adult video
+uncensored adult video
+adult intimacy scenes
+sex scene compilation
+18+ movie scenes
+অশ্লীল ভিডিও
+যৌন উত্তেজক ভিডিও
+যৌন কনটেন্ট
+সেক্স ভিডিও
+নগ্ন নাচ
+অশ্লীল নাচ
+সেক্সি নাচ
+উত্তেজক নাচ
+আইটেম গান
+নগ্ন ভিডিও
+explicit video
+oshleel video
+ashlil video
+jouno video
+jouno content
+jouno utthejonamoy
+nogo nach
+adult entertainment
+nogno video
+sexy nach
+utt ejok nach
+item gan
+ashleel video
+gandi video
+hot item dance
+sexy mujra
+adult mujra
+hot mujra
+mature content
+nude dance hindi
+adult hindi video
+ashleel nach
+bold scene compilation
+hot video
+bold scene
+lingerie video
+bikini dance
+sensual video
+romantic adult scene
+sexy video
+hot performance
+sexy photoshoot
+adult vlog
+private adult video
+sexy
+fuck

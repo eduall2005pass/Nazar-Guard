@@ -94,6 +94,7 @@ if (Test-Path $EdgePolicyPath) {
         "BrowserGuestModeEnabled",
         "DeveloperToolsAvailability",
         "ForceGoogleSafeSearch",
+        "ForceBingSafeSearch",
         "ForceYouTubeRestrict",
         "DnsOverHttpsMode",
         "DnsOverHttpsTemplates",
@@ -110,6 +111,8 @@ if (Test-Path $EdgeUrlBlPath) {
     Remove-Item -Path $EdgeUrlBlPath -Recurse -Force -ErrorAction SilentlyContinue
     Write-Host "[OK] Removed Edge URLBlocklist subkey." -ForegroundColor Green
 }
+
+Remove-Item -Path "$EdgePolicyPath\URLAllowlist" -Recurse -Force -ErrorAction SilentlyContinue
 
 # 7. Optional: Reset DNS back to automatic (DHCP)
 if ($ResetDns) {
