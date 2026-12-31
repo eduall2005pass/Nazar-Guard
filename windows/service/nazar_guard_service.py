@@ -39,6 +39,7 @@ from service.windows_enforcer import (
     apply_edge_policies,
     apply_firewall_dot_block,
     apply_hosts_blocklist,
+    enforce_system_dns,
     remove_hosts_blocklist,
 )
 
@@ -180,6 +181,9 @@ def run_enforcement_cycle(logger: logging.Logger, force_download: bool = False, 
         apply_edge_policies(config, keywords, logger)
 
     apply_firewall_dot_block(bool(config.get("enable_firewall_dot_block", True)), logger)
+    ds_cfg = config.get("dns_server", {})
+    if ds_cfg.get("enabled", True):
+        enforce_system_dns(str(ds_cfg.get("bind_ip", "127.0.0.1")), logger)
 
     state["last_reconcile_utc"] = datetime.now(timezone.utc).isoformat()
     state["managed_hosts_domains"] = hosts_count

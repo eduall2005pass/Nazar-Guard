@@ -224,3 +224,38 @@ def apply_firewall_dot_block(enabled: bool, logger: logging.Logger) -> None:
         logger.info("Windows Firewall rule active: %s", FIREWALL_DOT_RULE_NAME)
     else:
         logger.warning("Failed to add firewall rule: %s", result.stderr.strip() or result.stdout.strip())
+
+
+def enforce_system_dns(bind_ip: str, logger: logging.Logger) -> None:
+    """Ensure every active non-loopback network adapter (incl. USB tethering) uses local DNS."""
+    ip = str(bind_ip or "127.0.0.1").strip()
+    if not re.match(r"^\d{1,3}(?:\.\d{1,3}){3}$", ip):
+        return
+    ps_script = (
+        f"$target = @('{ip}'); "
+        "$changed = $false; "
+        "$adapters = Get-NetAdapter -ErrorAction SilentlyContinue | "
+        "Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual' }; "
+        "foreach ($a in $adapters) { "
+        "$cur = @((Get-DnsClientServerAddress -InterfaceIndex $a.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).ServerAddresses); "
+        "if (($cur -join ',') -ne ($target -join ',')) { "
+        "Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ServerAddresses $target -ErrorAction SilentlyContinue; "
+        "Write-Output $a.Name; "
+        "$changed = $true "
+        "} }; "
+        "if ($changed) { Clear-DnsClientCache -ErrorAction SilentlyContinue }"
+    )
+    try:
+        res = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_script],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        updated = [line.strip() for line in (res.stdout or "").splitlines() if line.strip()]
+        if updated:
+            logger.info("Enforced local DNS %s on adapter(s): %s", ip, ", ".join(updated))
+    except Exception as exc:
+        logger.warning("Failed enforcing system DNS on active adapters: %s", exc)
