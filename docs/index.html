@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Privacy Policy — Nazar Guard</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f6f8f7;
+      --card: #ffffff;
+      --text: #16221c;
+      --muted: #52635a;
+      --accent: #1f5c3e;
+      --border: #d7e2dc;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f1914;
+        --card: #16241d;
+        --text: #e7f1eb;
+        --muted: #a6b9ae;
+        --accent: #8de8b2;
+        --border: #2a4034;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 32px 16px 56px;
+      background: var(--bg);
+      color: var(--text);
+      font: 16px/1.65 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    main {
+      max-width: 780px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 36px 32px;
+    }
+    h1 { margin: 0 0 6px; font-size: 1.9rem; line-height: 1.25; }
+    .meta { color: var(--muted); font-size: 0.92rem; margin: 0 0 28px; }
+    h2 {
+      margin: 28px 0 10px;
+      font-size: 1.2rem;
+      color: var(--accent);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 6px;
+    }
+    p, li { margin: 0 0 10px; }
+    ul { padding-left: 22px; margin: 0 0 12px; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.9em;
+      background: color-mix(in srgb, var(--border) 45%, transparent);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+    a { color: var(--accent); }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0 16px;
+      font-size: 0.94rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th { background: color-mix(in srgb, var(--border) 35%, transparent); }
+    footer {
+      margin-top: 32px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Privacy Policy — Nazar Guard</h1>
+    <p class="meta">Effective date: December 31, 2026 &nbsp;·&nbsp; Applies to: Nazar Guard browser extension (v0.4.4)</p>
+
+    <p>
+      Nazar Guard is a privacy-focused browser extension designed to block adult domains and locally mask
+      NSFW and selected face media directly inside your browser. We do <strong>not</strong> collect, sell,
+      rent, or transmit your personal data, browsing history, images, or video frames to any developer server.
+    </p>
+
+    <h2>1. Information We Do Not Collect</h2>
+    <ul>
+      <li>We do not collect names, email addresses, account credentials, or device identifiers.</li>
+      <li>We do not collect or store your browsing history, visited URLs, or search queries.</li>
+      <li>We do not upload images, video frames, screenshots, or webpage content to any external server.</li>
+      <li>We do not use analytics, advertising trackers, telemetry SDKs, or third-party cookies.</li>
+    </ul>
+
+    <h2>2. Local On-Device Processing &amp; Storage</h2>
+    <p>All media detection and filtering happen locally on your device:</p>
+    <ul>
+      <li>
+        <strong>Local Media Detection:</strong> Images and video frames are processed locally inside the
+        extension's offscreen document using TensorFlow.js-based models. The NSFW classification model is
+        bundled with the extension and cached locally in browser IndexedDB.
+      </li>
+      <li>
+        <strong>Local Storage (<code>chrome.storage.local</code>):</strong> The extension stores only
+        non-personal configuration data on your device, including:
+        <ul>
+          <li>Enabled online filter list states, update timestamps, rule counts, and HTTP cache headers (ETag / Last-Modified).</li>
+          <li>Domains you manually add to your personal blocklist.</li>
+        </ul>
+      </li>
+      <li>
+        <strong>Network Rule Enforcement:</strong> Domain blocking runs locally using the browser's
+        <code>declarativeNetRequest</code> engine.
+      </li>
+    </ul>
+
+    <h2>3. External Network Requests</h2>
+    <p>
+      To function and stay up to date, Nazar Guard makes requests to the following
+      third-party hosts (never to a developer-controlled tracking server):
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th>Purpose</th>
+          <th>Destination Host(s)</th>
+          <th>Data Involved</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Face detection model files (<code>@vladmandic/human</code>)</td>
+          <td><code>cdn.jsdelivr.net</code></td>
+          <td>Downloading public model definition files (<code>blazeface.json</code>, <code>faceres.json</code>). No images or frames are uploaded.</td>
+        </tr>
+        <tr>
+          <td>Optional online blocklist updates (every 8 hours, only for lists you enable)</td>
+          <td>
+            <code>raw.githubusercontent.com</code>,
+            <code>nsfw.oisd.nl</code>,
+            <code>nsfw-small.oisd.nl</code>,
+            <code>big.oisd.nl</code>,
+            <code>blocklistproject.github.io</code>
+          </td>
+          <td>Downloading public domain blocklist text files, with optional <code>If-None-Match</code> / <code>If-Modified-Since</code> cache headers.</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>
+      As with any standard HTTPS request on the internet, those third-party hosts may receive standard
+      network metadata such as your IP address and browser user-agent according to their own privacy policies.
+    </p>
+
+    <p>To analyze page images locally, the extension may request an image from its original website or image host. The request includes the image URL and standard network metadata.</p>
+    <h2>4. Browser Permissions Explained</h2>
+    <ul>
+      <li><code>host_permissions</code> (<code>http://*/*</code>, <code>https://*/*</code>): Required to scan visible media elements locally and apply domain blocking across websites.</li>
+      <li><code>offscreen</code>: Used to run local machine-learning inference in the background without sending media externally.</li>
+      <li><code>storage</code>: Stores your local blocklist state and manually blocked domains inside your browser.</li>
+      <li><code>alarms</code>: Schedules periodic updates (every 8 hours) for enabled online filter lists.</li>
+      <li><code>declarativeNetRequestWithHostAccess</code>: Applies local domain blocking rules and redirects blocked main-frame pages to the built-in reminder screen.</li>
+    </ul>
+
+    <h2>5. Data Retention &amp; Deletion</h2>
+    <p>
+      Local configuration data and the model cache are stored on your device. Uninstalling the extension removes
+      its local storage and IndexedDB model cache from your browser.
+    </p>
+
+    <h2>6. Children's Privacy</h2>
+    <p>
+      Nazar Guard does not knowingly collect personal information from anyone, including children under 13.
+    </p>
+
+    <h2>7. Changes to This Policy</h2>
+    <p>
+      If Nazar Guard's data handling changes in a future version, we will update this page and revise the
+      effective date above.
+    </p>
+
+    <h2>8. Contact</h2>
+    <p>
+      If you have any questions about this Privacy Policy, you can contact us via our website:
+      <a href="https://bloodarenabd.org/" rel="noopener noreferrer">https://bloodarenabd.org/</a>
+    </p>
+
+    <footer>
+      Nazar Guard Privacy Policy · Last updated December 31, 2026
+    </footer>
+  </main>
+</body>
+</html>
