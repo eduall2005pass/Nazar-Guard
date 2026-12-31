@@ -168,6 +168,8 @@ def read_policy_list(name: str) -> List[str]:
 
 def write_policy_list(policy: str, entries: List[str], keep_existing: bool = False) -> None:
     """Write a numbered list policy under HKLM, replacing it unless keep_existing."""
+    import winreg  # Windows-only standard library module
+
     with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, f"{EDGE_POLICY_SUBKEY}\\{policy}", 0,
                             winreg.KEY_READ | winreg.KEY_SET_VALUE) as key:
         existing = [winreg.EnumValue(key, i) for i in range(winreg.QueryInfoKey(key)[1])]

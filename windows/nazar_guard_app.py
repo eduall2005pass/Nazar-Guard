@@ -184,7 +184,7 @@ class NazarGuardApp:
         self._configure_ttk_styles()
         self._build_ui()
         self._switch_tab("overview")
-        self._tick()
+        self.refresh()
 
     def _load_logo(self) -> None:
         logo_path = _find_logo_path()
@@ -380,6 +380,15 @@ class NazarGuardApp:
 
         btn_row = tk.Frame(top, bg=BG_CARD)
         btn_row.pack(side="right")
+
+        self.refresh_btn = _make_button(
+            btn_row,
+            "Refresh",
+            self.refresh,
+            padx=12,
+            pady=7,
+        )
+        self.refresh_btn.pack(side="left", padx=(0, 8))
 
         self.update_btn = _make_button(
             btn_row,
@@ -940,12 +949,8 @@ class NazarGuardApp:
             self.filter_notice_var.set(resp.get("error", "Could not add filter URL."))
 
     def _tick(self) -> None:
-        delay = 5000
-        try:
-            if self.refresh():
-                delay = 1000
-        finally:
-            self.root.after(delay, self._tick)
+        # Auto-refresh disabled by user preference; refresh is manual only.
+        self.refresh()
 
     def _show_update_status(self) -> bool:
         resp = send_ipc_request("get_update_status")
