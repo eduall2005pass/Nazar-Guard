@@ -46,16 +46,18 @@ function applyMask(node, result) {
     source.setAttribute("in", "SourceGraphic");
     merge.appendChild(source);
     regions.forEach(([x, y, width, height], index) => {
-        const flood = document.createElementNS(SVG_NS, "feFlood");
+        const blur = document.createElementNS(SVG_NS, "feGaussianBlur");
         const left = Math.max(0, x - width * 0.1);
         const top = Math.max(0, y - height * 0.1);
-        flood.setAttribute("x", String(left));
-        flood.setAttribute("y", String(top));
-        flood.setAttribute("width", String(Math.min(1, x + width * 1.1) - left));
-        flood.setAttribute("height", String(Math.min(1, y + height * 1.1) - top));
-        flood.setAttribute("flood-color", "black");
-        flood.setAttribute("result", "region" + index);
-        filter.appendChild(flood);
+        blur.setAttribute("in", "SourceGraphic");
+        blur.setAttribute("stdDeviation", "0.06");
+        blur.setAttribute("edgeMode", "duplicate");
+        blur.setAttribute("x", String(left));
+        blur.setAttribute("y", String(top));
+        blur.setAttribute("width", String(Math.min(1, x + width * 1.1) - left));
+        blur.setAttribute("height", String(Math.min(1, y + height * 1.1) - top));
+        blur.setAttribute("result", "region" + index);
+        filter.appendChild(blur);
         const item = document.createElementNS(SVG_NS, "feMergeNode");
         item.setAttribute("in", "region" + index);
         merge.appendChild(item);

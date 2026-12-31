@@ -1,4 +1,4 @@
 img.hb-blur, video.hb-blur,
 img.hb-pending, video.hb-pending {
-    filter: brightness(0) !important;
+    filter: blur(28px) !important;
 }
