@@ -127,15 +127,26 @@ foreach ($procName in @("NazarGuardApp", "NazarGuardHost")) {
     Get-Process -Name $procName -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 }
 
+# Start install transcript log for troubleshooting hidden Inno Setup runs
+New-Item -Path $LogDir -ItemType Directory -Force | Out-Null
+try { Start-Transcript -Path (Join-Path $LogDir "install.log") -Append | Out-Null } catch {}
+
 $existingSvc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
 if ($existingSvc) {
     Write-Host "[INFO] Stopping existing $ServiceName..." -ForegroundColor Yellow
     if ($existingSvc.Status -ne "Stopped") {
-        Stop-Service -Name $ServiceName -Force
-        $existingSvc.WaitForStatus("Stopped", [TimeSpan]::FromSeconds(20))
+        try {
+            Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue
+            $existingSvc.WaitForStatus("Stopped", [TimeSpan]::FromSeconds(20))
+        } catch {
+            Write-Host "[WARN] Graceful stop timed out; forcing process cleanup." -ForegroundColor Yellow
+        }
     }
 }
-Get-Process -Name "NazarGuardAgent" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+foreach ($procName in @("NazarGuardService", "NazarGuardAgent")) {
+    Get-Process -Name $procName -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+}
+Start-Sleep -Seconds 2
 
 # 2. Copy core application files (.exe if built, else .py) and admin scripts to Program Files
 New-Item -Path $InstallDir -ItemType Directory -Force | Out-Null
@@ -200,11 +211,39 @@ foreach ($file in @("config.json", "manual_domains.txt", "keywords.txt", "allowl
     }
 }
 
-# Upgrades keep keywords.txt, so append any default keyword it is missing
-$KwDest = Join-Path $ConfigDir "keywords.txt"
-$have = @(Get-Content $KwDest -Encoding UTF8)
-$missing = @(Get-Content (Join-Path $ProjectRoot "config\keywords.txt") -Encoding UTF8 | Where-Object { $_ -and ($_ -notmatch "^#") -and ($have -notcontains $_) })
-if ($missing.Count -gt 0) { Add-Content -Path $KwDest -Value (@("") + $missing) -Encoding UTF8 }
+# Upgrades keep existing lists, so append any new default entries they are missing
+foreach ($listName in @("keywords.txt", "url_blocklist.txt", "url_allowlist.txt")) {
+    $ListDest = Join-Path $ConfigDir $listName
+    $ListSrc  = Join-Path $ProjectRoot "config\$listName"
+    if ((Test-Path $ListDest) -and (Test-Path $ListSrc)) {
+        $have = @(Get-Content $ListDest -Encoding UTF8 | ForEach-Object { $_.Trim() })
+        $missing = @(Get-Content $ListSrc -Encoding UTF8 | ForEach-Object { $_.Trim() } | Where-Object { $_ -and ($_ -notmatch "^#") -and ($have -notcontains $_) })
+        if ($missing.Count -gt 0) {
+            Add-Content -Path $ListDest -Value (@("") + $missing) -Encoding UTF8
+            Write-Host "[OK] Merged $($missing.Count) new default entries into $listName" -ForegroundColor Green
+        }
+    }
+}
+
+# Upgrade config.json safely: keep user filter lists & toggle, enable hosts guard + backup upstreams
+$CfgDest = Join-Path $ConfigDir "config.json"
+if (Test-Path $CfgDest) {
+    try {
+        $cfgObj = Get-Content $CfgDest -Raw -Encoding UTF8 | ConvertFrom-Json
+        $cfgObj.enable_hosts_blocking = $true
+        if ($cfgObj.dns_server) {
+            $curUp = @($cfgObj.dns_server.upstreams)
+            foreach ($u in @("1.1.1.3", "1.0.0.3", "94.140.14.15", "94.140.15.16")) {
+                if ($curUp -notcontains $u) { $curUp += $u }
+            }
+            $cfgObj.dns_server.upstreams = $curUp
+        }
+        $cfgObj | ConvertTo-Json -Depth 10 | Set-Content -Path $CfgDest -Encoding UTF8
+        Write-Host "[OK] Upgraded config.json (hosts blocking + fallback DNS upstreams)." -ForegroundColor Green
+    } catch {
+        Write-Host "[WARN] Could not auto-upgrade config.json: $_" -ForegroundColor Yellow
+    }
+}
 
 # Remove per-user Edge policies that conflict with the machine policies (backup first)
 & (Join-Path $PSScriptRoot "migrate-user-policies.ps1") -BackupDir (Join-Path $DataDir "backup")
@@ -324,10 +363,9 @@ if ($SetSystemDns) {
     $cfg = Get-Content (Join-Path $ConfigDir "config.json") -Raw | ConvertFrom-Json
     $dnsServers = @()
     if ($cfg.dns_server.enabled) {
+        # Point Windows strictly to local 127.0.0.1 so Windows does not bypass blocking
+        # via parallel queries to a secondary public DNS server.
         $dnsServers += @($cfg.dns_server.bind_ip)
-        if ($cfg.dns.ipv4_servers -and $cfg.dns.ipv4_servers.Count -gt 0) {
-            $dnsServers += @($cfg.dns.ipv4_servers[0])
-        }
     } else {
         if ($cfg.dns.ipv4_servers) { $dnsServers += $cfg.dns.ipv4_servers }
         if ($cfg.dns.ipv6_servers) { $dnsServers += $cfg.dns.ipv6_servers }
@@ -342,12 +380,22 @@ if ($SetSystemDns) {
     }
 }
 
-# 9. Configure auto-restart on crash and start the service
+# 9. Configure auto-restart on crash and start the service (retry once if slow)
 & sc.exe failure $ServiceName reset= 60 actions= restart/2000/restart/2000/restart/5000 | Out-Null
-Start-Service -Name $ServiceName
-$svc = Get-Service -Name $ServiceName
-$svc.WaitForStatus("Running", [TimeSpan]::FromSeconds(25))
+for ($i = 1; $i -le 2; $i++) {
+    try {
+        Start-Service -Name $ServiceName -ErrorAction Stop
+        $svc = Get-Service -Name $ServiceName
+        $svc.WaitForStatus("Running", [TimeSpan]::FromSeconds(25))
+        break
+    } catch {
+        Write-Host "[WARN] Start-Service attempt $i failed: $_" -ForegroundColor Yellow
+        if ($i -eq 2) { throw }
+        Start-Sleep -Seconds 2
+    }
+}
 Write-Host "[OK] $ServiceName is now RUNNING for ALL Windows users." -ForegroundColor Green
+try { Stop-Transcript | Out-Null } catch {}
 Write-Host "`nNext steps:" -ForegroundColor Cyan
 Write-Host "  1. Run .\scripts\verify-security.ps1 as Administrator."
 Write-Host "  2. Sign into a Standard User account and run .\scripts\verify-security.ps1 again."

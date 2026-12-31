@@ -257,19 +257,25 @@ class NazarGuardService(win32serviceutil.ServiceFramework):
         cfg = load_json(CONFIG_PATH, {})
         ds_cfg = cfg.get("dns_server", {})
         if ds_cfg.get("enabled", True):
-            try:
-                self.dns_server = LocalDnsServer(
-                    self.dns_matcher,
-                    bind_ip=str(ds_cfg.get("bind_ip", "127.0.0.1")),
-                    port=int(ds_cfg.get("port", 53)),
-                    upstreams=ds_cfg.get("upstreams", ["1.1.1.3", "1.0.0.3"]),
-                    timeout_seconds=float(ds_cfg.get("upstream_timeout_seconds", 2.5)),
-                    logger=self.logger,
-                )
-                self.dns_server.start()
-            except Exception as exc:
-                self.logger.exception("Failed to start local DNS server: %s", exc)
-                servicemanager.LogErrorMsg(f"NazarGuardService DNS bind error: {exc}")
+            for attempt in range(1, 4):
+                try:
+                    self.dns_server = LocalDnsServer(
+                        self.dns_matcher,
+                        bind_ip=str(ds_cfg.get("bind_ip", "127.0.0.1")),
+                        port=int(ds_cfg.get("port", 53)),
+                        upstreams=ds_cfg.get("upstreams", ["1.1.1.3", "1.0.0.3", "94.140.14.15", "94.140.15.16"]),
+                        timeout_seconds=float(ds_cfg.get("upstream_timeout_seconds", 2.5)),
+                        logger=self.logger,
+                    )
+                    self.dns_server.start()
+                    break
+                except Exception as exc:
+                    self.dns_server = None
+                    self.logger.exception("Failed to start local DNS server (attempt %d/3): %s", attempt, exc)
+                    if attempt < 3:
+                        time.sleep(1.5)
+                    else:
+                        servicemanager.LogErrorMsg(f"NazarGuardService DNS bind error: {exc}")
         try:
             run_enforcement_cycle(self.logger, force_download=False, dns_matcher=self.dns_matcher)
         except Exception as exc:

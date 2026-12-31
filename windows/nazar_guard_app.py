@@ -979,10 +979,15 @@ class NazarGuardApp:
     def refresh(self) -> bool:
         st = send_ipc_request("get_status")
         if not st.get("ok"):
+            err_raw = str(st.get("error", "Cannot connect to service"))
+            if "cannot find the file specified" in err_raw.lower() or "createfile" in err_raw.lower():
+                err_msg = "Service is stopped — start 'NazarGuardService' in Services or reinstall as Admin."
+            else:
+                err_msg = err_raw
             self.pill_var.set("● Offline")
             self.pill_lbl.configure(fg=FG_DANGER, bg=BG_PILL_ERR)
-            self.status_title_var.set("NazarGuardService unreachable")
-            self.role_var.set(st.get("error", "Cannot connect to service"))
+            self.status_title_var.set("NazarGuardService is not running")
+            self.role_var.set(err_msg)
             self.role_badge_var.set("OFFLINE")
             return False
 
