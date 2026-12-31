@@ -7,7 +7,7 @@
   "max_hosts_entries": 25000,
   "download_timeout_seconds": 60,
   "max_download_bytes": 67108864,
-  "enable_hosts_blocking": true,
+  "enable_hosts_blocking": false,
   "enable_edge_policies": true,
   "enable_firewall_dot_block": true,
   "dns": {
@@ -107,6 +107,6 @@
       "94.140.14.15",
       "94.140.15.16"
     ],
-    "upstream_timeout_seconds": 2.5
+    "upstream_timeout_seconds": 1.2
   }
 }

@@ -15,6 +15,7 @@ import socket
 import socketserver
 import struct
 import threading
+import time
 from dataclasses import dataclass
 from typing import Iterable, List, Optional, Sequence, Set, Tuple
 
@@ -220,6 +221,46 @@ def forward_dns_query(
     return None
 
 
+class _DnsCache:
+    """Thread-safe in-memory DNS response cache (speeds up repeated lookups)."""
+
+    def __init__(self, max_entries: int = 10000, ttl_seconds: float = 300.0) -> None:
+        self._max_entries = max_entries
+        self._ttl_seconds = ttl_seconds
+        self._lock = threading.Lock()
+        self._store: dict[Tuple[str, int], Tuple[float, bytes]] = {}
+
+    def get(self, qname: str, qtype: int, tx_id: bytes) -> Optional[bytes]:
+        now = time.monotonic()
+        key = (qname, qtype)
+        with self._lock:
+            entry = self._store.get(key)
+            if entry is None:
+                return None
+            expires_at, raw_resp = entry
+            if now >= expires_at:
+                del self._store[key]
+                return None
+        return tx_id + raw_resp[2:]
+
+    def put(self, qname: str, qtype: int, response: bytes) -> None:
+        # Cache only valid responses (RCODE == 0 NOERROR or 3 NXDOMAIN)
+        if len(response) < 12 or (response[3] & 0x0F) not in (0, 3):
+            return
+        ttl = 60.0 if (response[3] & 0x0F) == 3 else self._ttl_seconds
+        expires_at = time.monotonic() + ttl
+        key = (qname, qtype)
+        with self._lock:
+            if len(self._store) >= self._max_entries:
+                now = time.monotonic()
+                expired = [k for k, (exp, _) in self._store.items() if now >= exp]
+                for k in expired:
+                    del self._store[k]
+                if len(self._store) >= self._max_entries:
+                    self._store.clear()
+            self._store[key] = (expires_at, response)
+
+
 class _ThreadedUDPServer(socketserver.ThreadingMixIn, socketserver.UDPServer):
     allow_reuse_address = True
     daemon_threads = True
@@ -247,6 +288,7 @@ class LocalDnsServer:
         self._thread: Optional[threading.Thread] = None
         self.blocked_queries = 0
         self.allowed_queries = 0
+        self._cache = _DnsCache()
 
     @staticmethod
     def _parse_upstream(entry: str) -> Tuple[str, int]:
@@ -273,12 +315,17 @@ class LocalDnsServer:
                     return
 
                 parent.allowed_queries += 1
+                cached_resp = parent._cache.get(qname, qtype, packet[:2])
+                if cached_resp is not None:
+                    sock.sendto(cached_resp, self.client_address)
+                    return
                 upstream_resp = forward_dns_query(
                     packet,
                     parent.upstreams,
                     timeout_seconds=parent.timeout_seconds,
                 )
                 if upstream_resp:
+                    parent._cache.put(qname, qtype, upstream_resp)
                     sock.sendto(upstream_resp, self.client_address)
                 else:
                     # SERVFAIL (RCODE=2) if all upstreams are unreachable
