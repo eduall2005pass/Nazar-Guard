@@ -141,8 +141,10 @@ def apply_edge_policies(config: dict, keywords: List[str], logger: logging.Logge
         block.insert(0, "edge://extensions")
     if len(block) > 1000:
         logger.warning("URLBlocklist has %d entries; Edge ignores those after 1000.", len(block))
-    write_policy_list("URLBlocklist", block)
-    write_policy_list("URLAllowlist", read_policy_list("url_allowlist.txt"))
+    allow = read_policy_list("url_allowlist.txt")
+    for browser_subkey in (EDGE_POLICY_SUBKEY,) + CHROMIUM_DOH_SUBKEYS:
+        write_policy_list("URLBlocklist", block, base_subkey=browser_subkey)
+        write_policy_list("URLAllowlist", allow, base_subkey=browser_subkey)
     extensions = read_policy_list("extension_allowlist.txt")
     write_policy_list("ExtensionInstallAllowlist", extensions, keep_existing=True)
 
@@ -166,11 +168,16 @@ def read_policy_list(name: str) -> List[str]:
     return read_list_file(POLICY_LIST_DIR / name)
 
 
-def write_policy_list(policy: str, entries: List[str], keep_existing: bool = False) -> None:
+def write_policy_list(
+    policy: str,
+    entries: List[str],
+    keep_existing: bool = False,
+    base_subkey: str = EDGE_POLICY_SUBKEY,
+) -> None:
     """Write a numbered list policy under HKLM, replacing it unless keep_existing."""
     import winreg  # Windows-only standard library module
 
-    with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, f"{EDGE_POLICY_SUBKEY}\\{policy}", 0,
+    with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, f"{base_subkey}\\{policy}", 0,
                             winreg.KEY_READ | winreg.KEY_SET_VALUE) as key:
         existing = [winreg.EnumValue(key, i) for i in range(winreg.QueryInfoKey(key)[1])]
         if keep_existing:
