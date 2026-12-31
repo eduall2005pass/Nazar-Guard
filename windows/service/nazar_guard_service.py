@@ -20,6 +20,7 @@ import win32event
 import win32service
 import win32serviceutil
 
+from service import update_status
 from service.agent_monitor import AgentMonitor
 from service.blocklist_engine import (
     download_filter_with_fallback,
@@ -71,6 +72,8 @@ def run_enforcement_cycle(logger: logging.Logger, force_download: bool = False, 
     list_state = state.setdefault("lists", {})
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
+    if force_download:
+        update_status.begin()
     protection_enabled = bool(config.get("protection_enabled", True))
     if not protection_enabled:
         if dns_matcher is not None:
@@ -81,6 +84,7 @@ def run_enforcement_cycle(logger: logging.Logger, force_download: bool = False, 
         state["managed_hosts_domains"] = 0
         state["protection_enabled"] = False
         save_json(STATE_PATH, state)
+        update_status.finish("Protection is paused; nothing was updated.")
         PUBLIC_SYNC_PATH.parent.mkdir(parents=True, exist_ok=True)
         save_json(
             PUBLIC_SYNC_PATH,
@@ -132,6 +136,8 @@ def run_enforcement_cycle(logger: logging.Logger, force_download: bool = False, 
         needs_update = force_download or (now_ts - last_check >= update_interval_sec) or not cache_file.exists()
 
         if needs_update:
+            name = preset.get("name", preset_id)
+            update_status.item(preset_id, name, "Downloading...")
             try:
                 parsed, new_entry, unchanged = download_filter_with_fallback(
                     preset.get("urls", []),
@@ -143,11 +149,15 @@ def run_enforcement_cycle(logger: logging.Logger, force_download: bool = False, 
                 if not unchanged and parsed is not None:
                     save_cached_domains(cache_file, parsed.blocks)
                     logger.info("Updated list '%s': %d domains", preset_id, len(parsed.blocks))
+                    update_status.item(preset_id, name, f"Updated: {len(parsed.blocks):,} domains")
+                else:
+                    update_status.item(preset_id, name, "Already up to date")
                 list_state[preset_id] = new_entry
             except Exception as exc:
                 entry["checked_ts"] = now_ts
                 entry["last_error"] = str(exc)
                 list_state[preset_id] = entry
+                update_status.item(preset_id, name, f"Failed (old list kept): {exc}")
                 logger.warning("Failed updating list '%s' (retaining previous cache): %s", preset_id, exc)
 
         all_blocked.extend(load_cached_domains(cache_file))
@@ -178,6 +188,7 @@ def run_enforcement_cycle(logger: logging.Logger, force_download: bool = False, 
     state["allowlist_count"] = len(allowlist)
     state["protection_enabled"] = True
     save_json(STATE_PATH, state)
+    update_status.finish()
 
     PUBLIC_SYNC_PATH.parent.mkdir(parents=True, exist_ok=True)
     save_json(
@@ -225,6 +236,7 @@ class NazarGuardService(win32serviceutil.ServiceFramework):
 
     def _trigger_reconcile(self, force_download: bool = False) -> None:
         if force_download:
+            update_status.queue()
             self.force_download_flag.set()
         win32event.SetEvent(self.wake_event)
 
@@ -282,6 +294,7 @@ class NazarGuardService(win32serviceutil.ServiceFramework):
                 run_enforcement_cycle(self.logger, force_download=force, dns_matcher=self.dns_matcher)
             except Exception as exc:
                 self.logger.exception("Reconciliation cycle error: %s", exc)
+                update_status.finish(f"Update failed: {exc}")
 
         self.agent_monitor.stop()
         self.ipc_server.stop()

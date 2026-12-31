@@ -28,6 +28,7 @@ hiddenimports = [
     "service.ipc_server",
     "service.windows_enforcer",
     "service.agent_monitor",
+    "service.update_status",
     "win32job",
     "win32process",
     "win32profile",

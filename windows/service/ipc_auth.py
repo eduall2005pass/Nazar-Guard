@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Set
 
+from . import update_status
 from .blocklist_engine import (
     load_json,
     normalize_keyword,
@@ -26,6 +27,7 @@ from .blocklist_engine import (
 STANDARD_USER_ACTIONS: Set[str] = {
     "get_status",
     "get_filter_lists",
+    "get_update_status",
     "add_domain",
     "add_keyword",
     "add_filter_url",
@@ -168,6 +170,9 @@ def dispatch_request(
                 "keyword_count": len(read_list_file(paths.keywords_path)),
                 "allowlist_count": len(read_list_file(paths.allowlist_path)),
             }
+
+        if action == "get_update_status":
+            return {"ok": True, "code": 200, **update_status.snapshot()}
 
         if action == "get_filter_lists":
             config = load_json(paths.config_path, {})

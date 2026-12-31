@@ -16,7 +16,7 @@ from __future__ import annotations
 import sys
 import tkinter as tk
 from pathlib import Path
-from tkinter import messagebox
+from tkinter import messagebox, ttk
 
 from service.ipc_client import send_ipc_request
 
@@ -114,8 +114,9 @@ class NazarGuardApp:
         self.logo_img: tk.PhotoImage | None = None
         self._load_logo()
 
+        self._filters_key = None
         self._build_ui()
-        self.refresh()
+        self._tick()
 
     def _load_logo(self) -> None:
         logo_path = _find_logo_path()
@@ -210,7 +211,6 @@ class NazarGuardApp:
 
         btn_row = tk.Frame(sc_top, bg=BG_CARD)
         btn_row.pack(side="right")
-        _make_button(btn_row, "Refresh", self.refresh, padx=10, pady=4).pack(side="left", padx=(0, 6))
         # Available to BOTH Standard Users and Administrators!
         self.update_btn = _make_button(
             btn_row, "Update enabled lists now", self.force_update, padx=10, pady=4
@@ -245,6 +245,11 @@ class NazarGuardApp:
         tk.Label(sc_inner, textvariable=self.sync_var, bg=BG_CARD, fg=FG_MUTED, font=(FONT_FAMILY, 8)).pack(
             anchor="w"
         )
+
+        self.update_var = tk.StringVar(value="")
+        tk.Label(sc_inner, textvariable=self.update_var, bg=BG_CARD, fg=FG_BLUE, font=(FONT_FAMILY, 9),
+                 wraplength=730, justify="left").pack(anchor="w", pady=(4, 0))
+        self.progress = ttk.Progressbar(sc_inner, mode="indeterminate")
 
         # 3. Manual Blocklist Card
         dom_card = self._make_card(self.body)
@@ -324,7 +329,7 @@ class NazarGuardApp:
         )
         tk.Label(
             kc,
-            text="Add a word or phrase to block matching URLs via Edge policy and companion extension.",
+            text="Add a word or phrase. Browser tabs whose title contains it are closed.",
             bg=BG_CARD,
             fg=FG_MUTED,
             font=(FONT_FAMILY, 9),
@@ -471,6 +476,10 @@ class NazarGuardApp:
         tk.Label(tile, text=label, bg=BG_CARD_ALT, fg=FG_MUTED, font=(FONT_FAMILY, 8)).pack(anchor="w")
 
     def _render_filters(self, filters_resp: dict) -> None:
+        key = repr((filters_resp, self.update_lists, self.is_admin))
+        if key == self._filters_key:
+            return  # nothing changed; avoid flicker
+        self._filters_key = key
         for child in self.filters_container.winfo_children():
             child.destroy()
 
@@ -516,6 +525,10 @@ class NazarGuardApp:
 
             if last_err:
                 tk.Label(left, text=f"Last error: {last_err}", bg=BG_CARD_ALT, fg=FG_WARN, font=(FONT_FAMILY, 8), wraplength=540, justify="left").pack(anchor="w", pady=(2, 0))
+
+            if fid in self.update_lists:
+                tk.Label(left, text=self.update_lists[fid], bg=BG_CARD_ALT, fg=FG_MINT, font=(FONT_FAMILY, 8),
+                         wraplength=540, justify="left").pack(anchor="w", pady=(2, 0))
 
             right = tk.Frame(row, bg=BG_CARD_ALT)
             right.pack(side="right")
@@ -620,14 +633,44 @@ class NazarGuardApp:
         else:
             self.filter_notice_var.set(resp.get("error", "Could not add filter URL."))
 
-    def refresh(self) -> None:
+    def _tick(self) -> None:
+        """Refresh by itself: every second during an update, otherwise every 5 seconds."""
+        delay = 5000
+        try:
+            if self.refresh():
+                delay = 1000
+        finally:
+            self.root.after(delay, self._tick)
+
+    def _show_update_status(self) -> bool:
+        resp = send_ipc_request("get_update_status")
+        running = bool(resp.get("running"))
+        self.update_lists = resp.get("lists", {})
+        self.update_var.set(resp.get("message", ""))
+        self.update_btn.configure(state="disabled" if running else "normal",
+                                  text="Updating..." if running else "Update enabled lists now")
+        if running and not self.progress.winfo_ismapped():
+            self.progress.pack(fill="x", pady=(4, 0))
+            self.progress.start(12)
+        elif not running:
+            self.progress.stop()
+            self.progress.pack_forget()
+        return running
+
+    @staticmethod
+    def _sync_listbox(box: tk.Listbox, items: list) -> None:
+        if list(box.get(0, tk.END)) != items:  # keep the Admin's selection otherwise
+            box.delete(0, tk.END)
+            box.insert(tk.END, *items)
+
+    def refresh(self) -> bool:
         st = send_ipc_request("get_status")
         if not st.get("ok"):
             self.pill_var.set("● Offline")
             self.pill_lbl.configure(fg=FG_DANGER)
             self.status_title_var.set("NazarGuardService unreachable")
             self.role_var.set(st.get("error", "Cannot connect to service"))
-            return
+            return False
 
         self.is_admin = st.get("role") == "administrator"
         self.protection_enabled = bool(st.get("protection_enabled", True))
@@ -662,12 +705,8 @@ class NazarGuardApp:
 
             entries = send_ipc_request("list_entries")
             if entries.get("ok"):
-                self.domain_list.delete(0, tk.END)
-                for item in entries.get("domains", []):
-                    self.domain_list.insert(tk.END, item)
-                self.keyword_list.delete(0, tk.END)
-                for item in entries.get("keywords", []):
-                    self.keyword_list.insert(tk.END, item)
+                self._sync_listbox(self.domain_list, entries.get("domains", []))
+                self._sync_listbox(self.keyword_list, entries.get("keywords", []))
         else:
             self.toggle_btn.pack_forget()
             self.domain_list.delete(0, tk.END)
@@ -679,7 +718,9 @@ class NazarGuardApp:
             self.dom_hidden_lbl.pack(anchor="w")
             self.kw_hidden_lbl.pack(anchor="w")
 
+        running = self._show_update_status()
         self._render_filters(send_ipc_request("get_filter_lists"))
+        return running
 
     def add_domain(self) -> None:
         val = self.domain_entry.get().strip()
@@ -754,7 +795,6 @@ class NazarGuardApp:
     def force_update(self) -> None:
         resp = send_ipc_request("force_update")
         if resp.get("ok"):
-            messagebox.showinfo("Nazar Guard", "Blocklist update triggered in the background.")
             self.refresh()
         else:
             messagebox.showerror("Error", resp.get("error", "Request failed."))
