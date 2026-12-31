@@ -80,9 +80,6 @@ signal.org
 wechat.com
 weixin.qq.com
 imo.im
-skype.com
-teams.live.com
-teams.microsoft.com
 slack.com
 guilded.gg
 element.io
