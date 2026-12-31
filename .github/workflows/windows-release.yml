@@ -44,6 +44,7 @@ jobs:
           powershell -ExecutionPolicy Bypass -File .\scripts\build-exe.ps1 -Clean -BuildInstaller
 
       - name: Rename installer asset to match release tag
+        if: github.event_name != 'pull_request'
         env:
           RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
