@@ -50,6 +50,7 @@ $Specs = @(
     @{ Name = "NazarGuardService"; Spec = "NazarGuardService.spec"; Exe = "NazarGuardService.exe" },
     @{ Name = "NazarGuardApp";     Spec = "NazarGuardApp.spec";     Exe = "NazarGuardApp.exe"     },
     @{ Name = "NazarGuardAdmin";   Spec = "NazarGuardAdmin.spec";   Exe = "NazarGuardAdmin.exe"   },
+    @{ Name = "NazarGuardAgent";   Spec = "NazarGuardAgent.spec";   Exe = "NazarGuardAgent.exe"   },
     @{ Name = "NazarGuardHost";    Spec = "NazarGuardHost.spec";    Exe = "NazarGuardHost.exe"    }
 )
 
@@ -96,7 +97,9 @@ $requiredFiles = @(
     "NazarGuardService.spec",
     "NazarGuardApp.spec",
     "NazarGuardAdmin.spec",
-    "NazarGuardHost.spec"
+    "NazarGuardHost.spec",
+    "NazarGuardAgent.spec",
+    "agent\title_agent.py"
 )
 foreach ($rel in $requiredFiles) {
     $full = Join-Path $ProjectRoot $rel

@@ -77,8 +77,9 @@ $ServiceExeSrc = Join-Path $DistDir "NazarGuardService.exe"
 $AppExeSrc     = Join-Path $DistDir "NazarGuardApp.exe"
 $AdminExeSrc   = Join-Path $DistDir "NazarGuardAdmin.exe"
 $HostExeSrc    = Join-Path $DistDir "NazarGuardHost.exe"
+$AgentExeSrc   = Join-Path $DistDir "NazarGuardAgent.exe"
 
-$CoreExesPresent = (Test-Path $ServiceExeSrc) -and (Test-Path $AppExeSrc) -and (Test-Path $AdminExeSrc)
+$CoreExesPresent = (Test-Path $ServiceExeSrc) -and (Test-Path $AppExeSrc) -and (Test-Path $AdminExeSrc) -and (Test-Path $AgentExeSrc)
 $HostExePresent  = Test-Path $HostExeSrc
 $UseExeMode      = $CoreExesPresent
 
@@ -134,6 +135,7 @@ if ($existingSvc) {
         $existingSvc.WaitForStatus("Stopped", [TimeSpan]::FromSeconds(20))
     }
 }
+Get-Process -Name "NazarGuardAgent" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
 # 2. Copy core application files (.exe if built, else .py) and admin scripts to Program Files
 New-Item -Path $InstallDir -ItemType Directory -Force | Out-Null
@@ -149,12 +151,16 @@ if ($UseExeMode) {
     Copy-Item -Path $ServiceExeSrc -Destination (Join-Path $InstallDir "NazarGuardService.exe") -Force
     Copy-Item -Path $AppExeSrc     -Destination (Join-Path $InstallDir "NazarGuardApp.exe") -Force
     Copy-Item -Path $AdminExeSrc   -Destination (Join-Path $InstallDir "NazarGuardAdmin.exe") -Force
+    Copy-Item -Path $AgentExeSrc   -Destination (Join-Path $InstallDir "NazarGuardAgent.exe") -Force
     $Shortcut.TargetPath = (Join-Path $InstallDir "NazarGuardApp.exe")
     $Shortcut.Arguments  = ""
 } else {
     $ServiceDirDest = Join-Path $InstallDir "service"
     New-Item -Path $ServiceDirDest -ItemType Directory -Force | Out-Null
     Copy-Item -Path (Join-Path $ProjectRoot "service\*.py") -Destination $ServiceDirDest -Force
+    $AgentDirDest = Join-Path $InstallDir "agent"
+    New-Item -Path $AgentDirDest -ItemType Directory -Force | Out-Null
+    Copy-Item -Path (Join-Path $ProjectRoot "agent\*.py") -Destination $AgentDirDest -Force
     Copy-Item -Path (Join-Path $ProjectRoot "nazar_guard_admin.py") -Destination $InstallDir -Force
     Copy-Item -Path (Join-Path $ProjectRoot "nazar_guard_app.py") -Destination $InstallDir -Force
     Copy-Item -Path (Join-Path $ProjectRoot "requirements.txt") -Destination $InstallDir -Force

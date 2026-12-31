@@ -63,6 +63,8 @@ if ($svc) {
     Write-Host "[INFO] Service $ServiceName is not installed." -ForegroundColor DarkGray
 }
 
+Get-Process -Name "NazarGuardAgent" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+
 # 3. Remove managed section from hosts file (preserve everything else)
 if (Test-Path $HostsPath) {
     $raw = Get-Content -Path $HostsPath -Raw

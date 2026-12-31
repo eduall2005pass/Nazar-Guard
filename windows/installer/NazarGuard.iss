@@ -38,6 +38,7 @@ Name: "installextension"; Description: "Stage optional Microsoft Edge extension 
 Source: "..\dist\NazarGuardService.exe"; DestDir: "{tmp}\ngpkg\dist"; Flags: ignoreversion deleteafterinstall
 Source: "..\dist\NazarGuardApp.exe";     DestDir: "{tmp}\ngpkg\dist"; Flags: ignoreversion deleteafterinstall
 Source: "..\dist\NazarGuardAdmin.exe";   DestDir: "{tmp}\ngpkg\dist"; Flags: ignoreversion deleteafterinstall
+Source: "..\dist\NazarGuardAgent.exe";   DestDir: "{tmp}\ngpkg\dist"; Flags: ignoreversion deleteafterinstall
 Source: "..\dist\NazarGuardHost.exe";    DestDir: "{tmp}\ngpkg\dist"; Flags: ignoreversion deleteafterinstall; Tasks: installextension
 
 ; Stage config templates, scripts, and optional extension assets for install.ps1

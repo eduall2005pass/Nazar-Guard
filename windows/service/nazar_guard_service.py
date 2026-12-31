@@ -20,6 +20,7 @@ import win32event
 import win32service
 import win32serviceutil
 
+from service.agent_monitor import AgentMonitor
 from service.blocklist_engine import (
     download_filter_with_fallback,
     load_cached_domains,
@@ -208,6 +209,7 @@ class NazarGuardService(win32serviceutil.ServiceFramework):
         self.running = True
         self.logger = configure_logging()
         self.dns_matcher = DomainMatcher()
+        self.agent_monitor = AgentMonitor(self.logger)
         self.dns_server: LocalDnsServer | None = None
         self.ipc_server = NazarGuardIPCServer(
             ServicePaths(
@@ -230,6 +232,7 @@ class NazarGuardService(win32serviceutil.ServiceFramework):
         self.ReportServiceStatus(win32service.SERVICE_STOP_PENDING)
         self.logger.info("Service stop requested by authorized administrator/SCM.")
         self.running = False
+        self.agent_monitor.stop()
         self.ipc_server.stop()
         if self.dns_server is not None:
             self.dns_server.stop()
@@ -261,6 +264,9 @@ class NazarGuardService(win32serviceutil.ServiceFramework):
             self.logger.exception("Initial enforcement cycle failed: %s", exc)
             servicemanager.LogErrorMsg(f"NazarGuardService initial cycle error: {exc}")
 
+        if load_json(CONFIG_PATH, {}).get("agent", {}).get("enabled", True):
+            self.agent_monitor.start()
+
         while self.running:
             config = load_json(CONFIG_PATH, {})
             interval_ms = max(15, int(config.get("reconcile_interval_seconds", 60))) * 1000
@@ -277,6 +283,7 @@ class NazarGuardService(win32serviceutil.ServiceFramework):
             except Exception as exc:
                 self.logger.exception("Reconciliation cycle error: %s", exc)
 
+        self.agent_monitor.stop()
         self.ipc_server.stop()
         if self.dns_server is not None:
             self.dns_server.stop()

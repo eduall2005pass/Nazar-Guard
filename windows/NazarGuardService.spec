@@ -27,6 +27,11 @@ hiddenimports = [
     "service.ipc_auth",
     "service.ipc_server",
     "service.windows_enforcer",
+    "service.agent_monitor",
+    "win32job",
+    "win32process",
+    "win32profile",
+    "win32ts",
 ]
 
 a = Analysis(

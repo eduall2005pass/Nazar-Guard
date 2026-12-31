@@ -94,6 +94,9 @@
     }
   ],
   "protection_enabled": true,
+  "agent": {
+    "enabled": true
+  },
   "dns_server": {
     "enabled": true,
     "bind_ip": "127.0.0.1",
