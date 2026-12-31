@@ -117,6 +117,7 @@ class NazarGuardIPCServer:
         self.on_change = on_change
         self._stop_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
+        self._dispatch_lock = threading.Lock()
 
     def start(self) -> None:
         self._stop_event.clear()
@@ -187,13 +188,14 @@ class NazarGuardIPCServer:
                 return
 
             caller = _get_caller_identity(pipe_handle)
-            response = dispatch_request(
-                request,
-                caller,
-                self.paths,
-                self.logger,
-                on_change=self.on_change,
-            )
+            with self._dispatch_lock:
+                response = dispatch_request(
+                    request,
+                    caller,
+                    self.paths,
+                    self.logger,
+                    on_change=self.on_change,
+                )
             _write_frame(pipe_handle, response)
         except Exception as exc:
             if not self._stop_event.is_set():
@@ -219,7 +221,16 @@ class NazarGuardIPCServer:
             try:
                 pipe_handle = next_pipe if next_pipe is not None else self._create_pipe()
                 next_pipe = None
-                win32pipe.ConnectNamedPipe(pipe_handle, None)
+                try:
+                    win32pipe.ConnectNamedPipe(pipe_handle, None)
+                except Exception as conn_exc:
+                    err_code = getattr(conn_exc, "winerror", None)
+                    if err_code is None and conn_exc.args and isinstance(conn_exc.args[0], int):
+                        err_code = conn_exc.args[0]
+                    # ERROR_PIPE_CONNECTED (535) means a client connected between
+                    # CreateNamedPipe and ConnectNamedPipe — that is a valid connection.
+                    if err_code != 535:
+                        raise
                 if self._stop_event.is_set():
                     try:
                         win32pipe.DisconnectNamedPipe(pipe_handle)
