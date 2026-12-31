@@ -6,9 +6,13 @@ locked-updater.js logic to pure Python standard library.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
+import socket
+import ssl
+import struct
 import tempfile
 import urllib.error
 import urllib.parse
@@ -38,6 +42,8 @@ PROTECTED_DOMAINS: Set[str] = {
     "docs.google.com",
     "github.com",
     "github.io",
+    "githubusercontent.com",
+    "jsdelivr.net",
     "gitlab.com",
     "cloudflare.com",
     "pages.dev",
@@ -229,6 +235,170 @@ def strip_managed_hosts_section(hosts_text: str) -> str:
     return cleaned.rstrip() + ("\n" if cleaned.strip() else "")
 
 
+DIRECT_DNS_FALLBACKS: Tuple[str, ...] = ("1.1.1.3", "1.0.0.3", "94.140.14.15", "1.1.1.1", "8.8.8.8")
+
+
+def _build_a_query(hostname: str, tx_id: int = 0x4E47) -> bytes:
+    header = struct.pack("!HHHHHH", tx_id, 0x0100, 1, 0, 0, 0)
+    labels = b"".join(
+        bytes([len(part)]) + part.encode("ascii")
+        for part in hostname.strip(".").split(".")
+        if part
+    )
+    return header + labels + b"\x00" + struct.pack("!HH", 1, 1)
+
+
+def _skip_dns_name(packet: bytes, offset: int) -> int:
+    steps = 0
+    while offset < len(packet) and steps < 64:
+        steps += 1
+        length = packet[offset]
+        if length == 0:
+            return offset + 1
+        if (length & 0xC0) == 0xC0:
+            return offset + 2
+        offset += 1 + length
+    return len(packet)
+
+
+def _resolve_ipv4_direct(hostname: str, timeout_seconds: float = 3.0) -> Optional[str]:
+    """Resolve an IPv4 address directly via public DNS when system getaddrinfo fails."""
+    query = _build_a_query(hostname)
+    for resolver in DIRECT_DNS_FALLBACKS:
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.settimeout(timeout_seconds)
+                sock.sendto(query, (resolver, 53))
+                resp, _ = sock.recvfrom(4096)
+            if len(resp) < 12:
+                continue
+            qdcount, ancount = struct.unpack("!HH", resp[4:8])
+            if ancount == 0:
+                continue
+            offset = 12
+            for _ in range(qdcount):
+                offset = _skip_dns_name(resp, offset) + 4
+            for _ in range(ancount):
+                if offset >= len(resp):
+                    break
+                offset = _skip_dns_name(resp, offset)
+                if offset + 10 > len(resp):
+                    break
+                rtype, _rclass, _ttl, rdlength = struct.unpack("!HHIH", resp[offset : offset + 10])
+                offset += 10
+                if rtype == 1 and rdlength == 4 and offset + 4 <= len(resp):
+                    ip = socket.inet_ntop(socket.AF_INET, resp[offset : offset + 4])
+                    if ip not in ("0.0.0.0", "127.0.0.1"):
+                        return ip
+                offset += rdlength
+        except OSError:
+            continue
+    return None
+
+
+class _SNIHTTPSConnection(http.client.HTTPSConnection):
+    """HTTPSConnection that dials a pre-resolved IP while validating the real hostname."""
+
+    def __init__(self, resolved_ip: str, sni_host: str, port: int = 443, timeout: float = 30.0) -> None:
+        super().__init__(sni_host, port=port, timeout=timeout, context=ssl.create_default_context())
+        self._resolved_ip = resolved_ip
+        self._sni_host = sni_host
+
+    def connect(self) -> None:
+        sock = socket.create_connection((self._resolved_ip, self.port), self.timeout, self.source_address)
+        if self._tunnel_host:
+            self.sock = sock
+            self._tunnel()
+        self.sock = self._context.wrap_socket(sock, server_hostname=self._sni_host)
+
+
+def _fetch_https_with_direct_dns(
+    url: str,
+    headers: dict,
+    timeout_seconds: int,
+    max_bytes: int,
+) -> Tuple[int, dict, str]:
+    """Fetch an HTTPS URL using direct DNS resolution + verified TLS SNI (follows up to 5 redirects)."""
+    current = url
+    for _ in range(6):
+        parsed = urllib.parse.urlsplit(current)
+        if parsed.scheme.lower() != "https" or not parsed.hostname:
+            raise ValueError(f"Insecure or invalid redirect URL rejected: {current}")
+        host = parsed.hostname
+        port = parsed.port or 443
+        resolved_ip = _resolve_ipv4_direct(host, timeout_seconds=min(4.0, float(timeout_seconds)))
+        if not resolved_ip:
+            raise OSError(f"Direct DNS fallback could not resolve {host}")
+
+        path = parsed.path or "/"
+        if parsed.query:
+            path += "?" + parsed.query
+
+        conn = _SNIHTTPSConnection(resolved_ip, host, port=port, timeout=timeout_seconds)
+        try:
+            conn.request("GET", path, headers={**headers, "Host": host, "Connection": "close"})
+            resp = conn.getresponse()
+            resp_headers = {k.lower(): v for k, v in resp.getheaders()}
+            if resp.status in (301, 302, 303, 307, 308):
+                loc = resp_headers.get("location", "")
+                if not loc:
+                    raise ValueError(f"HTTP {resp.status} redirect missing Location header")
+                current = urllib.parse.urljoin(current, loc)
+                continue
+            if resp.status == 304:
+                return 304, resp_headers, ""
+            if resp.status >= 400:
+                raise urllib.error.HTTPError(current, resp.status, resp.reason, resp.headers, None)
+
+            chunks: List[bytes] = []
+            total = 0
+            while True:
+                chunk = resp.read(65536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > max_bytes:
+                    raise ValueError(f"Filter list exceeded {max_bytes} bytes")
+                chunks.append(chunk)
+            return resp.status, resp_headers, b"".join(chunks).decode("utf-8", errors="replace")
+        finally:
+            conn.close()
+    raise RuntimeError(f"Too many redirects while fetching {url}")
+
+
+def _is_dns_error(exc: Exception) -> bool:
+    if isinstance(exc, socket.gaierror):
+        return True
+    if isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, socket.gaierror):
+        return True
+    msg = str(exc).lower()
+    return "getaddrinfo failed" in msg or "11001" in msg or "name or service not known" in msg
+
+
+def _parse_downloaded_filter(
+    url: str,
+    content_type: str,
+    etag: str,
+    last_modified: str,
+    text: str,
+) -> Tuple[ParseResult, dict, bool]:
+    if "text/html" in content_type.lower():
+        raise ValueError("Expected text filter list, received HTML")
+    parsed = parse_filter_lines(text.splitlines())
+    if not parsed.blocks:
+        raise ValueError("Filter list contained no supported domain rules")
+    new_state = {
+        "source_url": url,
+        "etag": etag,
+        "last_modified": last_modified,
+        "count": len(parsed.blocks),
+        "skipped": parsed.skipped,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "last_error": "",
+    }
+    return parsed, new_state, False
+
+
 def download_filter_with_fallback(
     urls: List[str],
     state_entry: dict,
@@ -237,6 +407,8 @@ def download_filter_with_fallback(
 ) -> Tuple[Optional[ParseResult], dict, bool]:
     """Download a filter list trying primary + fallback HTTPS URLs.
 
+    Automatically falls back to direct public DNS + verified TLS SNI if system
+    getaddrinfo() fails (e.g. while local 127.0.0.1:53 DNS is unavailable).
     Returns (parse_result_or_none_if_304, updated_state_entry, unchanged_bool).
     """
     last_error: Optional[Exception] = None
@@ -246,25 +418,19 @@ def download_filter_with_fallback(
             last_error = ValueError(f"Refusing non-HTTPS filter URL: {url}")
             continue
 
-        req = urllib.request.Request(
-            url,
-            headers={"User-Agent": "NazarGuardWindows/1.0 (+local-admin-service)"},
-        )
+        req_headers = {"User-Agent": "NazarGuardWindows/1.3 (+local-admin-service)"}
         same_source = state_entry.get("source_url") in (None, "", url)
         if same_source and state_entry.get("etag"):
-            req.add_header("If-None-Match", state_entry["etag"])
+            req_headers["If-None-Match"] = state_entry["etag"]
         if same_source and state_entry.get("last_modified"):
-            req.add_header("If-Modified-Since", state_entry["last_modified"])
+            req_headers["If-Modified-Since"] = state_entry["last_modified"]
 
+        req = urllib.request.Request(url, headers=req_headers)
         try:
             with urllib.request.urlopen(req, timeout=timeout_seconds) as resp:
                 final_scheme = urllib.parse.urlsplit(resp.geturl()).scheme.lower()
                 if final_scheme != "https":
                     raise ValueError(f"Insecure redirect rejected: {resp.geturl()}")
-                content_type = (resp.headers.get("Content-Type") or "").lower()
-                if "text/html" in content_type:
-                    raise ValueError("Expected text filter list, received HTML")
-
                 chunks: List[bytes] = []
                 total = 0
                 while True:
@@ -275,22 +441,14 @@ def download_filter_with_fallback(
                     if total > max_bytes:
                         raise ValueError(f"Filter list exceeded {max_bytes} bytes")
                     chunks.append(chunk)
-
                 text = b"".join(chunks).decode("utf-8", errors="replace")
-                parsed = parse_filter_lines(text.splitlines())
-                if not parsed.blocks:
-                    raise ValueError("Filter list contained no supported domain rules")
-
-                new_state = {
-                    "source_url": url,
-                    "etag": resp.headers.get("ETag", ""),
-                    "last_modified": resp.headers.get("Last-Modified", ""),
-                    "count": len(parsed.blocks),
-                    "skipped": parsed.skipped,
-                    "updated_at": datetime.now(timezone.utc).isoformat(),
-                    "last_error": "",
-                }
-                return parsed, new_state, False
+                return _parse_downloaded_filter(
+                    url,
+                    resp.headers.get("Content-Type") or "",
+                    resp.headers.get("ETag", ""),
+                    resp.headers.get("Last-Modified", ""),
+                    text,
+                )
         except urllib.error.HTTPError as exc:
             if exc.code == 304 and same_source:
                 new_state = dict(state_entry)
@@ -299,10 +457,36 @@ def download_filter_with_fallback(
                 return None, new_state, True
             last_error = exc
         except Exception as exc:
-            last_error = exc
+            if _is_dns_error(exc):
+                try:
+                    status, resp_headers, text = _fetch_https_with_direct_dns(
+                        url, req_headers, timeout_seconds=timeout_seconds, max_bytes=max_bytes
+                    )
+                    if status == 304 and same_source:
+                        new_state = dict(state_entry)
+                        new_state["checked_at"] = datetime.now(timezone.utc).isoformat()
+                        new_state["last_error"] = ""
+                        return None, new_state, True
+                    return _parse_downloaded_filter(
+                        url,
+                        resp_headers.get("content-type", ""),
+                        resp_headers.get("etag", ""),
+                        resp_headers.get("last-modified", ""),
+                        text,
+                    )
+                except urllib.error.HTTPError as direct_http_exc:
+                    if direct_http_exc.code == 304 and same_source:
+                        new_state = dict(state_entry)
+                        new_state["checked_at"] = datetime.now(timezone.utc).isoformat()
+                        new_state["last_error"] = ""
+                        return None, new_state, True
+                    last_error = direct_http_exc
+                except Exception as direct_exc:
+                    last_error = direct_exc
+            else:
+                last_error = exc
 
     raise RuntimeError(f"All filter mirrors failed: {last_error}")
-
 
 def load_cached_domains(cache_file: Path) -> List[str]:
     if not cache_file.exists():

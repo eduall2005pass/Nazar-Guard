@@ -1,10 +1,10 @@
-"""Nazar Guard Desktop UI (tkinter) - styled after the original Nazar Guard extension.
+"""Nazar Guard Desktop UI (tkinter) - Modern tabbed dashboard.
 
 Permissions (enforced on the backend by NazarGuardService):
   - Standard User:
       * View protection status & filter lists
       * Add blocked websites & keywords (add-only)
-      * Trigger manual update ("Update enabled lists now")
+      * Trigger manual update ("Update lists now")
       * Enable existing filter lists & add new https:// filter URLs (add/enable-only)
       * CANNOT disable filter lists, remove entries, pause protection, or uninstall
   - Administrator:
@@ -15,38 +15,44 @@ from __future__ import annotations
 
 import sys
 import tkinter as tk
+from datetime import datetime
 from pathlib import Path
 from tkinter import messagebox, ttk
 
 from service.ipc_client import send_ipc_request
 
-# Theme colors matched to original extension
-BG_ROOT      = "#101b17"
-BG_HEADER    = "#214533"
-BG_CARD      = "#192a21"
-BG_CARD_ALT  = "#1d2d24"
-BG_INPUT     = "#101b17"
-BG_BTN       = "#244936"
-BG_BTN_HOVER = "#2d5b43"
-BG_PRIMARY   = "#a5e7b8"
-BG_PRIMARY_H = "#bff0cd"
-BG_DANGER    = "#4a2323"
-BG_DANGER_H  = "#632e2e"
+# Modern dark slate-emerald palette
+BG_ROOT       = "#0d1311"
+BG_HEADER     = "#111b17"
+BG_NAV        = "#111b17"
+BG_CARD       = "#151f1b"
+BG_CARD_ALT   = "#192520"
+BG_INPUT      = "#0e1512"
+BG_BTN        = "#1f352b"
+BG_BTN_HOVER  = "#284638"
+BG_PRIMARY    = "#34d399"
+BG_PRIMARY_H  = "#5eead4"
+BG_DANGER     = "#3b1d1d"
+BG_DANGER_H   = "#522525"
+BG_PILL_OK    = "#102d22"
+BG_PILL_WARN  = "#2d2511"
+BG_PILL_ERR   = "#311818"
 
-BORDER       = "#42634d"
-BORDER_SUB   = "#385444"
-BORDER_INPUT = "#4e725b"
+BORDER        = "#263830"
+BORDER_SUB    = "#1f2e27"
+BORDER_INPUT  = "#2f473c"
+BORDER_DANGER = "#6e3232"
 
-FG_TEXT      = "#e7f1eb"
-FG_MUTED     = "#b0c4b7"
-FG_GOLD      = "#f3d789"
-FG_WARN      = "#f0ce82"
-FG_MINT      = "#8de8b2"
-FG_BLUE      = "#8dbaff"
-FG_DARK      = "#10261a"
-FG_DANGER    = "#ff9b9b"
+FG_TEXT       = "#ecf5f0"
+FG_MUTED      = "#92aba0"
+FG_GOLD       = "#fbbf24"
+FG_WARN       = "#fcd34d"
+FG_MINT       = "#34d399"
+FG_BLUE       = "#60a5fa"
+FG_DARK       = "#071f16"
+FG_DANGER     = "#f87171"
 
-FONT_FAMILY  = "Segoe UI"
+FONT_FAMILY   = "Segoe UI"
 
 
 def _find_logo_path() -> Path | None:
@@ -62,6 +68,29 @@ def _find_logo_path() -> Path | None:
         if path.exists():
             return path
     return None
+
+
+def _friendly_error(err: str) -> str:
+    if not err:
+        return ""
+    low = err.lower()
+    if "getaddrinfo failed" in low or "11001" in low or "could not resolve" in low:
+        return "DNS lookup failed — check internet or click 'Update lists now' to retry via fallback DNS."
+    if "timed out" in low:
+        return "Download timed out — remote server took too long to respond."
+    if "certificate" in low or "ssl" in low:
+        return "Secure HTTPS verification failed for this mirror."
+    return err if len(err) <= 160 else err[:157] + "..."
+
+
+def _friendly_time(iso_val: str | None) -> str:
+    if not iso_val or iso_val == "never":
+        return "Never"
+    try:
+        dt = datetime.fromisoformat(iso_val.replace("Z", "+00:00"))
+        return dt.astimezone().strftime("%Y-%m-%d %I:%M:%S %p")
+    except Exception:
+        return iso_val
 
 
 def _make_button(
@@ -86,6 +115,7 @@ def _make_button(
         fg=fg,
         activebackground=hover_bg,
         activeforeground=fg,
+        disabledforeground=FG_MUTED,
         relief="flat",
         bd=0,
         highlightthickness=1,
@@ -96,26 +126,64 @@ def _make_button(
         pady=pady,
         cursor="hand2",
     )
-    btn.bind("<Enter>", lambda _e: btn.configure(bg=hover_bg))
+    btn.bind("<Enter>", lambda _e: btn.configure(bg=hover_bg) if str(btn["state"]) != "disabled" else None)
     btn.bind("<Leave>", lambda _e: btn.configure(bg=bg))
     return btn
+
+
+class _PlaceholderEntry(tk.Entry):
+    def __init__(self, parent: tk.Widget, placeholder: str = "", **kwargs) -> None:
+        super().__init__(parent, **kwargs)
+        self._placeholder = placeholder
+        self._has_placeholder = False
+        self._default_fg = kwargs.get("fg", FG_TEXT)
+        self.bind("<FocusIn>", self._clear_placeholder)
+        self.bind("<FocusOut>", self._restore_placeholder)
+        self._restore_placeholder()
+
+    def _clear_placeholder(self, _e=None) -> None:
+        if self._has_placeholder:
+            self.delete(0, tk.END)
+            self.configure(fg=self._default_fg)
+            self._has_placeholder = False
+
+    def _restore_placeholder(self, _e=None) -> None:
+        if not self.get() and self._placeholder:
+            self.insert(0, self._placeholder)
+            self.configure(fg=FG_MUTED)
+            self._has_placeholder = True
+
+    def get_value(self) -> str:
+        return "" if self._has_placeholder else self.get().strip()
+
+    def clear_value(self) -> None:
+        self.delete(0, tk.END)
+        self._has_placeholder = False
+        if self.focus_get() != self:
+            self._restore_placeholder()
 
 
 class NazarGuardApp:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("Nazar Guard")
-        self.root.geometry("820x780")
-        self.root.minsize(660, 600)
+        self.root.geometry("880x680")
+        self.root.minsize(720, 540)
         self.root.configure(bg=BG_ROOT)
 
         self.is_admin = False
         self.protection_enabled = True
+        self.update_lists: dict[str, str] = {}
+        self.active_tab = "overview"
         self.logo_img: tk.PhotoImage | None = None
-        self._load_logo()
-
         self._filters_key = None
+        self._tab_buttons: dict[str, tk.Button] = {}
+        self._tab_frames: dict[str, tk.Frame] = {}
+
+        self._load_logo()
+        self._configure_ttk_styles()
         self._build_ui()
+        self._switch_tab("overview")
         self._tick()
 
     def _load_logo(self) -> None:
@@ -129,6 +197,22 @@ class NazarGuardApp:
         except Exception:
             self.logo_img = None
 
+    def _configure_ttk_styles(self) -> None:
+        style = ttk.Style(self.root)
+        try:
+            style.theme_use("clam")
+        except Exception:
+            pass
+        style.configure(
+            "NG.Horizontal.TProgressbar",
+            troughcolor=BG_INPUT,
+            background=FG_MINT,
+            bordercolor=BORDER_SUB,
+            lightcolor=FG_MINT,
+            darkcolor=FG_MINT,
+            thickness=6,
+        )
+
     def _make_card(self, parent: tk.Widget, pady: tuple[int, int] = (0, 12)) -> tk.Frame:
         card = tk.Frame(
             parent,
@@ -141,138 +225,285 @@ class NazarGuardApp:
         return card
 
     def _build_ui(self) -> None:
-        # 1. Header bar
-        header = tk.Frame(self.root, bg=BG_HEADER, padx=18, pady=12)
+        # 1. Top Header Bar
+        header = tk.Frame(self.root, bg=BG_HEADER, padx=22, pady=14)
         header.pack(fill="x")
 
         brand = tk.Frame(header, bg=BG_HEADER)
         brand.pack(side="left")
 
         if self.logo_img is not None:
-            tk.Label(brand, image=self.logo_img, bg=BG_HEADER, bd=0).pack(side="left", padx=(0, 10))
+            tk.Label(brand, image=self.logo_img, bg=BG_HEADER, bd=0).pack(side="left", padx=(0, 12))
         else:
-            tk.Label(brand, text="◉", bg=BG_HEADER, fg=FG_GOLD, font=(FONT_FAMILY, 20, "bold")).pack(
-                side="left", padx=(0, 8)
+            badge = tk.Label(
+                brand,
+                text="NG",
+                bg=BG_PRIMARY,
+                fg=FG_DARK,
+                font=(FONT_FAMILY, 12, "bold"),
+                width=3,
+                pady=6,
             )
+            badge.pack(side="left", padx=(0, 12))
 
         title_wrap = tk.Frame(brand, bg=BG_HEADER)
         title_wrap.pack(side="left")
-        tk.Label(title_wrap, text="Nazar Guard", bg=BG_HEADER, fg=FG_GOLD, font=(FONT_FAMILY, 16, "bold")).pack(
+        tk.Label(title_wrap, text="Nazar Guard", bg=BG_HEADER, fg=FG_TEXT, font=(FONT_FAMILY, 15, "bold")).pack(
             anchor="w"
         )
-        self.role_var = tk.StringVar(value="Checking verified Windows role...")
-        tk.Label(title_wrap, textvariable=self.role_var, bg=BG_HEADER, fg=FG_TEXT, font=(FONT_FAMILY, 9)).pack(
+        self.role_var = tk.StringVar(value="Connecting to Windows service...")
+        tk.Label(title_wrap, textvariable=self.role_var, bg=BG_HEADER, fg=FG_MUTED, font=(FONT_FAMILY, 9)).pack(
             anchor="w"
         )
 
-        self.pill_var = tk.StringVar(value="● Connecting")
-        self.pill_lbl = tk.Label(
-            header,
-            textvariable=self.pill_var,
-            bg="#152f23",
-            fg=FG_WARN,
-            font=(FONT_FAMILY, 10, "bold"),
-            padx=12,
-            pady=5,
+        right_hdr = tk.Frame(header, bg=BG_HEADER)
+        right_hdr.pack(side="right")
+
+        self.role_badge_var = tk.StringVar(value="...")
+        self.role_badge = tk.Label(
+            right_hdr,
+            textvariable=self.role_badge_var,
+            bg=BG_CARD_ALT,
+            fg=FG_GOLD,
+            font=(FONT_FAMILY, 8, "bold"),
+            padx=10,
+            pady=4,
             highlightthickness=1,
             highlightbackground=BORDER,
         )
-        self.pill_lbl.pack(side="right")
+        self.role_badge.pack(side="left", padx=(0, 8))
 
-        # Scrollable main body
-        outer = tk.Frame(self.root, bg=BG_ROOT)
-        outer.pack(fill="both", expand=True)
+        self.pill_var = tk.StringVar(value="● Connecting")
+        self.pill_lbl = tk.Label(
+            right_hdr,
+            textvariable=self.pill_var,
+            bg=BG_PILL_WARN,
+            fg=FG_WARN,
+            font=(FONT_FAMILY, 9, "bold"),
+            padx=12,
+            pady=4,
+            highlightthickness=1,
+            highlightbackground=BORDER,
+        )
+        self.pill_lbl.pack(side="left")
 
-        canvas = tk.Canvas(outer, bg=BG_ROOT, highlightthickness=0, bd=0)
-        scrollbar = tk.Scrollbar(outer, orient="vertical", command=canvas.yview)
-        self.body = tk.Frame(canvas, bg=BG_ROOT, padx=20, pady=16)
+        # Hairline divider
+        tk.Frame(self.root, bg=BORDER, height=1).pack(fill="x")
 
-        self.body.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
-        self._body_win = canvas.create_window((0, 0), window=self.body, anchor="nw")
-        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(self._body_win, width=e.width))
-        canvas.configure(yscrollcommand=scrollbar.set)
+        # 2. Tab Navigation Bar
+        nav = tk.Frame(self.root, bg=BG_NAV, padx=22, pady=0)
+        nav.pack(fill="x")
 
-        canvas.pack(side="left", fill="both", expand=True)
-        scrollbar.pack(side="right", fill="y")
-        canvas.bind_all("<MouseWheel>", lambda e: canvas.yview_scroll(int(-1 * (e.delta / 120)), "units"))
+        for tab_id, label in (
+            ("overview", "Overview"),
+            ("rules", "Manual Rules"),
+            ("filters", "Filter Lists"),
+        ):
+            btn = tk.Button(
+                nav,
+                text=label,
+                command=lambda t=tab_id: self._switch_tab(t),
+                bg=BG_NAV,
+                fg=FG_MUTED,
+                activebackground=BG_CARD,
+                activeforeground=FG_TEXT,
+                relief="flat",
+                bd=0,
+                font=(FONT_FAMILY, 10, "bold"),
+                padx=16,
+                pady=10,
+                cursor="hand2",
+            )
+            btn.pack(side="left", padx=(0, 4))
+            self._tab_buttons[tab_id] = btn
 
-        # 2. Status Card
-        status_card = self._make_card(self.body)
-        sc_inner = tk.Frame(status_card, bg=BG_CARD, padx=18, pady=14)
-        sc_inner.pack(fill="x")
+        tk.Frame(self.root, bg=BORDER, height=1).pack(fill="x")
 
-        sc_top = tk.Frame(sc_inner, bg=BG_CARD)
-        sc_top.pack(fill="x")
+        # 3. Main Content Area
+        self.content = tk.Frame(self.root, bg=BG_ROOT)
+        self.content.pack(fill="both", expand=True)
 
+        self._build_overview_tab()
+        self._build_rules_tab()
+        self._build_filters_tab()
+
+        # 4. Clean Footer Bar
+        tk.Frame(self.root, bg=BORDER_SUB, height=1).pack(fill="x")
+        footer = tk.Frame(self.root, bg=BG_HEADER, padx=22, pady=8)
+        footer.pack(fill="x")
+        self.footer_var = tk.StringVar(
+            value="Add-only protection for Standard Users · Enforced by NazarGuardService"
+        )
+        tk.Label(footer, textvariable=self.footer_var, bg=BG_HEADER, fg=FG_MUTED, font=(FONT_FAMILY, 8)).pack(
+            side="left"
+        )
+        self.sync_var = tk.StringVar(value="Last sync: checking...")
+        tk.Label(footer, textvariable=self.sync_var, bg=BG_HEADER, fg=FG_MUTED, font=(FONT_FAMILY, 8)).pack(
+            side="right"
+        )
+
+    def _switch_tab(self, tab_id: str) -> None:
+        self.active_tab = tab_id
+        for tid, frame in self._tab_frames.items():
+            if tid == tab_id:
+                frame.pack(fill="both", expand=True)
+            else:
+                frame.pack_forget()
+        for tid, btn in self._tab_buttons.items():
+            if tid == tab_id:
+                btn.configure(fg=FG_MINT, bg=BG_ROOT)
+            else:
+                btn.configure(fg=FG_MUTED, bg=BG_NAV)
+
+    def _build_overview_tab(self) -> None:
+        frame = tk.Frame(self.content, bg=BG_ROOT, padx=22, pady=18)
+        self._tab_frames["overview"] = frame
+
+        # Status & Action Card
+        card = self._make_card(frame)
+        inner = tk.Frame(card, bg=BG_CARD, padx=20, pady=18)
+        inner.pack(fill="x")
+
+        top = tk.Frame(inner, bg=BG_CARD)
+        top.pack(fill="x")
+
+        left = tk.Frame(top, bg=BG_CARD)
+        left.pack(side="left", fill="x", expand=True)
         self.status_title_var = tk.StringVar(value="Windows Protection Service")
         tk.Label(
-            sc_top, textvariable=self.status_title_var, bg=BG_CARD, fg=FG_TEXT, font=(FONT_FAMILY, 12, "bold")
-        ).pack(side="left")
+            left, textvariable=self.status_title_var, bg=BG_CARD, fg=FG_TEXT, font=(FONT_FAMILY, 13, "bold")
+        ).pack(anchor="w")
+        self.status_sub_var = tk.StringVar(value="Local DNS filter + browser DoH enforcement + window title guard")
+        tk.Label(
+            left, textvariable=self.status_sub_var, bg=BG_CARD, fg=FG_MUTED, font=(FONT_FAMILY, 9)
+        ).pack(anchor="w", pady=(2, 0))
 
-        btn_row = tk.Frame(sc_top, bg=BG_CARD)
+        btn_row = tk.Frame(top, bg=BG_CARD)
         btn_row.pack(side="right")
-        # Available to BOTH Standard Users and Administrators!
+
         self.update_btn = _make_button(
-            btn_row, "Update enabled lists now", self.force_update, padx=10, pady=4
+            btn_row,
+            "Update lists now",
+            self.force_update,
+            bg=BG_PRIMARY,
+            fg=FG_DARK,
+            hover_bg=BG_PRIMARY_H,
+            border=BG_PRIMARY,
+            bold=True,
+            padx=14,
+            pady=7,
         )
-        self.update_btn.pack(side="left", padx=(0, 6))
+        self.update_btn.pack(side="left", padx=(0, 8))
+
         self.toggle_btn = _make_button(
             btn_row,
-            "Disable",
+            "Pause",
             self.toggle_protection,
             bg=BG_DANGER,
             fg=FG_DANGER,
             hover_bg=BG_DANGER_H,
-            border="#733939",
-            padx=10,
-            pady=4,
+            border=BORDER_DANGER,
+            padx=12,
+            pady=7,
         )
 
-        tiles = tk.Frame(sc_inner, bg=BG_CARD)
-        tiles.pack(fill="x", pady=(12, 8))
+        self.update_var = tk.StringVar(value="")
+        tk.Label(
+            inner,
+            textvariable=self.update_var,
+            bg=BG_CARD,
+            fg=FG_BLUE,
+            font=(FONT_FAMILY, 9),
+            wraplength=760,
+            justify="left",
+        ).pack(anchor="w", pady=(10, 0))
+        self.progress = ttk.Progressbar(inner, mode="indeterminate", style="NG.Horizontal.TProgressbar")
+
+        # 3 KPI Stat Tiles
+        tiles = tk.Frame(frame, bg=BG_ROOT)
+        tiles.pack(fill="x", pady=(4, 14))
         for i in range(3):
             tiles.columnconfigure(i, weight=1, uniform="stat")
 
         self.dns_count_var = tk.StringVar(value="0")
         self.dom_count_var = tk.StringVar(value="0")
-        self.kw_count_var  = tk.StringVar(value="0")
+        self.kw_count_var = tk.StringVar(value="0")
 
         self._make_stat_tile(tiles, 0, "DNS blocked domains", self.dns_count_var, FG_MINT)
         self._make_stat_tile(tiles, 1, "Manual websites", self.dom_count_var, FG_GOLD)
         self._make_stat_tile(tiles, 2, "Blocked keywords", self.kw_count_var, FG_BLUE)
 
-        self.sync_var = tk.StringVar(value="Last sync: checking...")
-        tk.Label(sc_inner, textvariable=self.sync_var, bg=BG_CARD, fg=FG_MUTED, font=(FONT_FAMILY, 8)).pack(
-            anchor="w"
+        # Health Summary Card
+        health_card = self._make_card(frame)
+        hc = tk.Frame(health_card, bg=BG_CARD, padx=20, pady=16)
+        hc.pack(fill="x")
+
+        tk.Label(hc, text="Protection layers", bg=BG_CARD, fg=FG_TEXT, font=(FONT_FAMILY, 11, "bold")).pack(
+            anchor="w", pady=(0, 8)
         )
 
-        self.update_var = tk.StringVar(value="")
-        tk.Label(sc_inner, textvariable=self.update_var, bg=BG_CARD, fg=FG_BLUE, font=(FONT_FAMILY, 9),
-                 wraplength=730, justify="left").pack(anchor="w", pady=(4, 0))
-        self.progress = ttk.Progressbar(sc_inner, mode="indeterminate")
+        layers = [
+            ("Local DNS Filter", "127.0.0.1:53 with Cloudflare & AdGuard Family fallback + TCP retry"),
+            ("Browser DoH Lock", "Disabled via policy on Edge, Chrome, Brave, and Firefox"),
+            ("Hosts File Guard", "OS-level backup blocklist maintained by NazarGuardService"),
+            ("Keyword Title Agent", "Monitors active browser tabs (English & Bangla whole-word match)"),
+        ]
+        for name, desc in layers:
+            row = tk.Frame(hc, bg=BG_CARD)
+            row.pack(fill="x", pady=3)
+            tk.Label(row, text="●", bg=BG_CARD, fg=FG_MINT, font=(FONT_FAMILY, 9)).pack(side="left", padx=(0, 8))
+            tk.Label(row, text=name, bg=BG_CARD, fg=FG_TEXT, font=(FONT_FAMILY, 9, "bold"), width=20, anchor="w").pack(
+                side="left"
+            )
+            tk.Label(row, text=desc, bg=BG_CARD, fg=FG_MUTED, font=(FONT_FAMILY, 9)).pack(side="left")
 
-        # 3. Manual Blocklist Card
-        dom_card = self._make_card(self.body)
-        dc = tk.Frame(dom_card, bg=BG_CARD, padx=18, pady=14)
+        self.filter_health_var = tk.StringVar(value="")
+        tk.Label(
+            hc,
+            textvariable=self.filter_health_var,
+            bg=BG_CARD,
+            fg=FG_WARN,
+            font=(FONT_FAMILY, 9, "bold"),
+        ).pack(anchor="w", pady=(10, 0))
+
+    def _make_stat_tile(
+        self, parent: tk.Frame, col: int, label: str, var: tk.StringVar, accent: str
+    ) -> None:
+        pad_r = 12 if col < 2 else 0
+        outer = tk.Frame(parent, bg=BG_CARD, highlightthickness=1, highlightbackground=BORDER)
+        outer.grid(row=0, column=col, sticky="ew", padx=(0, pad_r))
+        # Colored top accent strip
+        tk.Frame(outer, bg=accent, height=3).pack(fill="x")
+        inner = tk.Frame(outer, bg=BG_CARD, padx=16, pady=14)
+        inner.pack(fill="x")
+        tk.Label(inner, textvariable=var, bg=BG_CARD, fg=FG_TEXT, font=(FONT_FAMILY, 22, "bold")).pack(anchor="w")
+        tk.Label(inner, text=label, bg=BG_CARD, fg=FG_MUTED, font=(FONT_FAMILY, 9)).pack(anchor="w", pady=(2, 0))
+
+    def _build_rules_tab(self) -> None:
+        frame = tk.Frame(self.content, bg=BG_ROOT, padx=22, pady=18)
+        self._tab_frames["rules"] = frame
+
+        # Manual Domains Card
+        dom_card = self._make_card(frame)
+        dc = tk.Frame(dom_card, bg=BG_CARD, padx=20, pady=16)
         dc.pack(fill="x")
 
-        tk.Label(dc, text="Manual blocklist", bg=BG_CARD, fg=FG_TEXT, font=(FONT_FAMILY, 12, "bold")).pack(
+        tk.Label(dc, text="Manual website blocklist", bg=BG_CARD, fg=FG_TEXT, font=(FONT_FAMILY, 12, "bold")).pack(
             anchor="w"
         )
         tk.Label(
             dc,
-            text="Add a website to lock it system-wide. The domain and its subdomains are blocked across all browsers.",
+            text="Enter a domain or URL (e.g. example.com). Blocks the domain and all subdomains system-wide.",
             bg=BG_CARD,
             fg=FG_MUTED,
             font=(FONT_FAMILY, 9),
-            wraplength=730,
-            justify="left",
         ).pack(anchor="w", pady=(2, 10))
 
         dom_row = tk.Frame(dc, bg=BG_CARD)
         dom_row.pack(fill="x")
-        self.domain_entry = tk.Entry(
+        self.domain_entry = _PlaceholderEntry(
             dom_row,
+            placeholder="example.com",
             bg=BG_INPUT,
             fg=FG_TEXT,
             insertbackground=FG_MINT,
@@ -282,15 +513,24 @@ class NazarGuardApp:
             highlightcolor=FG_MINT,
             font=(FONT_FAMILY, 10),
         )
-        self.domain_entry.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 8))
+        self.domain_entry.pack(side="left", fill="x", expand=True, ipady=7, padx=(0, 8))
         self.domain_entry.bind("<Return>", lambda _e: self.add_domain())
 
         _make_button(
-            dom_row, "Add domain", self.add_domain, bg=BG_PRIMARY, fg=FG_DARK, hover_bg=BG_PRIMARY_H, border=BG_PRIMARY, bold=True, padx=14, pady=6
+            dom_row,
+            "Add domain",
+            self.add_domain,
+            bg=BG_PRIMARY,
+            fg=FG_DARK,
+            hover_bg=BG_PRIMARY_H,
+            border=BG_PRIMARY,
+            bold=True,
+            padx=14,
+            pady=7,
         ).pack(side="left")
 
         self.dom_notice_var = tk.StringVar(value="")
-        tk.Label(dc, textvariable=self.dom_notice_var, bg=BG_CARD, fg=FG_WARN, font=(FONT_FAMILY, 9), wraplength=730, justify="left").pack(
+        tk.Label(dc, textvariable=self.dom_notice_var, bg=BG_CARD, fg=FG_WARN, font=(FONT_FAMILY, 9)).pack(
             anchor="w", pady=(6, 0)
         )
 
@@ -308,20 +548,28 @@ class NazarGuardApp:
             height=4,
             bg=BG_CARD_ALT,
             fg=FG_TEXT,
-            selectbackground=BG_HEADER,
-            selectforeground=FG_GOLD,
+            selectbackground=BG_BTN_HOVER,
+            selectforeground=FG_MINT,
             relief="flat",
             highlightthickness=1,
             highlightbackground=BORDER_SUB,
             font=("Consolas", 9),
         )
         self.rm_domain_btn = _make_button(
-            self.dom_list_wrap, "Remove selected (Admin)", self.remove_domain, bg=BG_DANGER, fg=FG_DANGER, hover_bg=BG_DANGER_H, border="#733939", padx=10, pady=4
+            self.dom_list_wrap,
+            "Remove selected",
+            self.remove_domain,
+            bg=BG_DANGER,
+            fg=FG_DANGER,
+            hover_bg=BG_DANGER_H,
+            border=BORDER_DANGER,
+            padx=12,
+            pady=4,
         )
 
-        # 4. Keyword Blocklist Card
-        kw_card = self._make_card(self.body)
-        kc = tk.Frame(kw_card, bg=BG_CARD, padx=18, pady=14)
+        # Keywords Card
+        kw_card = self._make_card(frame, pady=(0, 0))
+        kc = tk.Frame(kw_card, bg=BG_CARD, padx=20, pady=16)
         kc.pack(fill="x")
 
         tk.Label(kc, text="Keyword blocklist", bg=BG_CARD, fg=FG_TEXT, font=(FONT_FAMILY, 12, "bold")).pack(
@@ -329,18 +577,17 @@ class NazarGuardApp:
         )
         tk.Label(
             kc,
-            text="Add a word or phrase. Browser tabs whose title contains it are closed.",
+            text="Browser tabs whose title contains any blocked keyword (whole-word match) are closed automatically.",
             bg=BG_CARD,
             fg=FG_MUTED,
             font=(FONT_FAMILY, 9),
-            wraplength=730,
-            justify="left",
         ).pack(anchor="w", pady=(2, 10))
 
         kw_row = tk.Frame(kc, bg=BG_CARD)
         kw_row.pack(fill="x")
-        self.keyword_entry = tk.Entry(
+        self.keyword_entry = _PlaceholderEntry(
             kw_row,
+            placeholder="e.g. adult content",
             bg=BG_INPUT,
             fg=FG_TEXT,
             insertbackground=FG_MINT,
@@ -350,15 +597,24 @@ class NazarGuardApp:
             highlightcolor=FG_MINT,
             font=(FONT_FAMILY, 10),
         )
-        self.keyword_entry.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 8))
+        self.keyword_entry.pack(side="left", fill="x", expand=True, ipady=7, padx=(0, 8))
         self.keyword_entry.bind("<Return>", lambda _e: self.add_keyword())
 
         _make_button(
-            kw_row, "Add keyword", self.add_keyword, bg=BG_PRIMARY, fg=FG_DARK, hover_bg=BG_PRIMARY_H, border=BG_PRIMARY, bold=True, padx=14, pady=6
+            kw_row,
+            "Add keyword",
+            self.add_keyword,
+            bg=BG_PRIMARY,
+            fg=FG_DARK,
+            hover_bg=BG_PRIMARY_H,
+            border=BG_PRIMARY,
+            bold=True,
+            padx=14,
+            pady=7,
         ).pack(side="left")
 
         self.kw_notice_var = tk.StringVar(value="")
-        tk.Label(kc, textvariable=self.kw_notice_var, bg=BG_CARD, fg=FG_WARN, font=(FONT_FAMILY, 9), wraplength=730, justify="left").pack(
+        tk.Label(kc, textvariable=self.kw_notice_var, bg=BG_CARD, fg=FG_WARN, font=(FONT_FAMILY, 9)).pack(
             anchor="w", pady=(6, 0)
         )
 
@@ -376,47 +632,49 @@ class NazarGuardApp:
             height=4,
             bg=BG_CARD_ALT,
             fg=FG_TEXT,
-            selectbackground=BG_HEADER,
-            selectforeground=FG_GOLD,
+            selectbackground=BG_BTN_HOVER,
+            selectforeground=FG_MINT,
             relief="flat",
             highlightthickness=1,
             highlightbackground=BORDER_SUB,
             font=("Consolas", 9),
         )
         self.rm_keyword_btn = _make_button(
-            self.kw_list_wrap, "Remove selected (Admin)", self.remove_keyword, bg=BG_DANGER, fg=FG_DANGER, hover_bg=BG_DANGER_H, border="#733939", padx=10, pady=4
+            self.kw_list_wrap,
+            "Remove selected",
+            self.remove_keyword,
+            bg=BG_DANGER,
+            fg=FG_DANGER,
+            hover_bg=BG_DANGER_H,
+            border=BORDER_DANGER,
+            padx=12,
+            pady=4,
         )
 
-        # 5. Online Filter Lists & Add-Only Filter URL Card
-        filters_card = self._make_card(self.body)
-        fc = tk.Frame(filters_card, bg=BG_CARD, padx=18, pady=14)
-        fc.pack(fill="x")
+    def _build_filters_tab(self) -> None:
+        frame = tk.Frame(self.content, bg=BG_ROOT, padx=22, pady=16)
+        self._tab_frames["filters"] = frame
 
-        fc_top = tk.Frame(fc, bg=BG_CARD)
-        fc_top.pack(fill="x")
-        tk.Label(fc_top, text="Blocklist filters & update links", bg=BG_CARD, fg=FG_TEXT, font=(FONT_FAMILY, 12, "bold")).pack(
+        # Add Custom URL Top Card
+        top_card = self._make_card(frame, pady=(0, 12))
+        tc = tk.Frame(top_card, bg=BG_CARD, padx=18, pady=14)
+        tc.pack(fill="x")
+
+        hdr_row = tk.Frame(tc, bg=BG_CARD)
+        hdr_row.pack(fill="x", pady=(0, 6))
+        tk.Label(hdr_row, text="Online filter lists", bg=BG_CARD, fg=FG_TEXT, font=(FONT_FAMILY, 12, "bold")).pack(
             side="left"
         )
-        self.filter_interval_var = tk.StringVar(value="Auto-updates every 8 hours")
-        tk.Label(fc_top, textvariable=self.filter_interval_var, bg=BG_CARD, fg=FG_MUTED, font=(FONT_FAMILY, 8)).pack(
+        self.filter_interval_var = tk.StringVar(value="Auto-updates every 8h")
+        tk.Label(hdr_row, textvariable=self.filter_interval_var, bg=BG_CARD, fg=FG_MUTED, font=(FONT_FAMILY, 9)).pack(
             side="right"
         )
 
-        tk.Label(
-            fc,
-            text="Anyone can add/enable filter URLs and trigger manual updates. Once enabled, Standard Users cannot disable or remove filter lists.",
-            bg=BG_CARD,
-            fg=FG_MUTED,
-            font=(FONT_FAMILY, 9),
-            wraplength=730,
-            justify="left",
-        ).pack(anchor="w", pady=(2, 10))
-
-        # Add custom https:// filter URL row (Standard User + Admin)
-        add_url_row = tk.Frame(fc, bg=BG_CARD)
-        add_url_row.pack(fill="x", pady=(0, 6))
-        self.filter_url_entry = tk.Entry(
-            add_url_row,
+        add_row = tk.Frame(tc, bg=BG_CARD)
+        add_row.pack(fill="x")
+        self.filter_url_entry = _PlaceholderEntry(
+            add_row,
+            placeholder="https://example.com/blocklist.txt",
             bg=BG_INPUT,
             fg=FG_TEXT,
             insertbackground=FG_MINT,
@@ -430,8 +688,8 @@ class NazarGuardApp:
         self.filter_url_entry.bind("<Return>", lambda _e: self.add_filter_url())
 
         _make_button(
-            add_url_row,
-            "Add & enable URL",
+            add_row,
+            "Add URL",
             self.add_filter_url,
             bg=BG_PRIMARY,
             fg=FG_DARK,
@@ -440,63 +698,83 @@ class NazarGuardApp:
             bold=True,
             padx=12,
             pady=5,
-        ).pack(side="left")
+        ).pack(side="left", padx=(0, 6))
 
-        self.filter_notice_var = tk.StringVar(value="Enter a valid https:// blocklist URL (hosts, domains, or adblock format).")
-        tk.Label(
-            fc, textvariable=self.filter_notice_var, bg=BG_CARD, fg=FG_WARN, font=(FONT_FAMILY, 8), wraplength=730, justify="left"
-        ).pack(anchor="w", pady=(0, 10))
-
-        self.filters_container = tk.Frame(fc, bg=BG_CARD)
-        self.filters_container.pack(fill="x")
-
-        # 6. Footer note
-        tk.Label(
-            self.body,
-            text=(
-                "Standard Users can add/enable protections and run manual updates, enforced by "
-                "NazarGuardService via Windows token impersonation. Disabling, removing, or uninstalling requires an Administrator."
-            ),
-            bg=BG_ROOT,
-            fg=FG_MUTED,
-            font=(FONT_FAMILY, 8),
-            wraplength=730,
-            justify="left",
-        ).pack(anchor="w", pady=(2, 8))
-
-    def _make_stat_tile(
-        self, parent: tk.Frame, col: int, label: str, var: tk.StringVar, accent: str
-    ) -> None:
-        tile = tk.Frame(
-            parent, bg=BG_CARD_ALT, highlightthickness=1, highlightbackground=BORDER_SUB, padx=12, pady=10
+        self.filter_retry_btn = _make_button(
+            add_row,
+            "Retry updates",
+            self.force_update,
+            padx=10,
+            pady=5,
         )
-        pad_r = 8 if col < 2 else 0
-        tile.grid(row=0, column=col, sticky="ew", padx=(0, pad_r))
-        tk.Label(tile, textvariable=var, bg=BG_CARD_ALT, fg=accent, font=(FONT_FAMILY, 16, "bold")).pack(anchor="w")
-        tk.Label(tile, text=label, bg=BG_CARD_ALT, fg=FG_MUTED, font=(FONT_FAMILY, 8)).pack(anchor="w")
+        self.filter_retry_btn.pack(side="left")
+
+        self.filter_notice_var = tk.StringVar(value="Supports hosts, domains, and adblock format over HTTPS.")
+        tk.Label(tc, textvariable=self.filter_notice_var, bg=BG_CARD, fg=FG_MUTED, font=(FONT_FAMILY, 8)).pack(
+            anchor="w", pady=(6, 0)
+        )
+
+        # Scrollable filter cards container
+        list_outer = tk.Frame(frame, bg=BG_ROOT)
+        list_outer.pack(fill="both", expand=True)
+
+        self.filters_canvas = tk.Canvas(list_outer, bg=BG_ROOT, highlightthickness=0, bd=0)
+        scrollbar = tk.Scrollbar(list_outer, orient="vertical", command=self.filters_canvas.yview)
+        self.filters_container = tk.Frame(self.filters_canvas, bg=BG_ROOT)
+
+        self.filters_container.bind(
+            "<Configure>",
+            lambda _e: self.filters_canvas.configure(scrollregion=self.filters_canvas.bbox("all")),
+        )
+        self._filters_win = self.filters_canvas.create_window((0, 0), window=self.filters_container, anchor="nw")
+        self.filters_canvas.bind(
+            "<Configure>",
+            lambda e: self.filters_canvas.itemconfigure(self._filters_win, width=e.width),
+        )
+        self.filters_canvas.configure(yscrollcommand=scrollbar.set)
+
+        self.filters_canvas.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        self.filters_canvas.bind_all(
+            "<MouseWheel>",
+            lambda e: self.filters_canvas.yview_scroll(int(-1 * (e.delta / 120)), "units")
+            if self.active_tab == "filters"
+            else None,
+        )
 
     def _render_filters(self, filters_resp: dict) -> None:
         key = repr((filters_resp, self.update_lists, self.is_admin))
         if key == self._filters_key:
-            return  # nothing changed; avoid flicker
+            return
         self._filters_key = key
         for child in self.filters_container.winfo_children():
             child.destroy()
 
         if not filters_resp.get("ok"):
+            self.filter_health_var.set("")
             tk.Label(
                 self.filters_container,
-                text="Restart NazarGuardService to view online filter list URLs.",
-                bg=BG_CARD,
+                text="Restart NazarGuardService to view online filter lists.",
+                bg=BG_ROOT,
                 fg=FG_MUTED,
                 font=(FONT_FAMILY, 9),
-            ).pack(anchor="w")
+            ).pack(anchor="w", pady=8)
             return
 
         hrs = filters_resp.get("update_interval_hours", 8)
-        self.filter_interval_var.set(f"Auto-updates every {hrs} hours")
+        items = filters_resp.get("filters", [])
+        enabled_count = sum(1 for i in items if i.get("enabled"))
+        error_count = sum(1 for i in items if i.get("enabled") and i.get("last_error"))
+        self.filter_interval_var.set(f"{enabled_count}/{len(items)} active · Auto-updates every {hrs}h")
 
-        for item in filters_resp.get("filters", []):
+        if error_count:
+            self.filter_health_var.set(
+                f"⚠ {error_count} filter list(s) reported a download error — check the Filter Lists tab and click 'Update lists now'."
+            )
+        else:
+            self.filter_health_var.set("")
+
+        for item in items:
             fid = item.get("id", "")
             name = item.get("name", fid)
             enabled = bool(item.get("enabled", False))
@@ -504,44 +782,73 @@ class NazarGuardApp:
             urls = item.get("urls", [])
             last_err = item.get("last_error", "")
 
-            row = tk.Frame(
+            card = tk.Frame(
                 self.filters_container,
-                bg=BG_CARD_ALT,
+                bg=BG_CARD,
                 highlightthickness=1,
-                highlightbackground=BORDER_SUB,
-                padx=12,
-                pady=10,
+                highlightbackground=BORDER_DANGER if (enabled and last_err) else BORDER,
+                padx=14,
+                pady=11,
             )
-            row.pack(fill="x", pady=(0, 8))
+            card.pack(fill="x", pady=(0, 8))
 
-            left = tk.Frame(row, bg=BG_CARD_ALT)
+            left = tk.Frame(card, bg=BG_CARD)
             left.pack(side="left", fill="x", expand=True, padx=(0, 12))
 
+            title_row = tk.Frame(left, bg=BG_CARD)
+            title_row.pack(anchor="w")
             label_name = f"{name} (Custom)" if is_custom else name
-            tk.Label(left, text=label_name, bg=BG_CARD_ALT, fg=FG_TEXT, font=(FONT_FAMILY, 10, "bold")).pack(anchor="w")
+            tk.Label(title_row, text=label_name, bg=BG_CARD, fg=FG_TEXT, font=(FONT_FAMILY, 10, "bold")).pack(
+                side="left"
+            )
 
-            for u in urls:
-                tk.Label(left, text=u, bg=BG_CARD_ALT, fg=FG_BLUE, font=("Consolas", 8), wraplength=540, justify="left").pack(anchor="w")
-
-            if last_err:
-                tk.Label(left, text=f"Last error: {last_err}", bg=BG_CARD_ALT, fg=FG_WARN, font=(FONT_FAMILY, 8), wraplength=540, justify="left").pack(anchor="w", pady=(2, 0))
+            if urls:
+                primary_url = urls[0]
+                extra = f"  (+{len(urls) - 1} mirror{'s' if len(urls) > 2 else ''})" if len(urls) > 1 else ""
+                tk.Label(
+                    left,
+                    text=f"{primary_url}{extra}",
+                    bg=BG_CARD,
+                    fg=FG_BLUE,
+                    font=("Consolas", 8),
+                    wraplength=580,
+                    justify="left",
+                ).pack(anchor="w", pady=(2, 0))
 
             if fid in self.update_lists:
-                tk.Label(left, text=self.update_lists[fid], bg=BG_CARD_ALT, fg=FG_MINT, font=(FONT_FAMILY, 8),
-                         wraplength=540, justify="left").pack(anchor="w", pady=(2, 0))
+                tk.Label(
+                    left,
+                    text=self.update_lists[fid],
+                    bg=BG_CARD,
+                    fg=FG_MINT,
+                    font=(FONT_FAMILY, 8, "bold"),
+                    wraplength=580,
+                    justify="left",
+                ).pack(anchor="w", pady=(3, 0))
+            elif last_err:
+                tk.Label(
+                    left,
+                    text=_friendly_error(last_err),
+                    bg=BG_CARD,
+                    fg=FG_WARN,
+                    font=(FONT_FAMILY, 8),
+                    wraplength=580,
+                    justify="left",
+                ).pack(anchor="w", pady=(3, 0))
 
-            right = tk.Frame(row, bg=BG_CARD_ALT)
+            right = tk.Frame(card, bg=BG_CARD)
             right.pack(side="right")
 
-            status_txt = "● On" if enabled else "Off"
+            status_txt = "● On" if enabled else "○ Off"
             status_fg = FG_MINT if enabled else FG_MUTED
-            tk.Label(right, text=status_txt, bg=BG_CARD_ALT, fg=status_fg, font=(FONT_FAMILY, 9, "bold")).pack(anchor="e", pady=(0, 4))
+            tk.Label(right, text=status_txt, bg=BG_CARD, fg=status_fg, font=(FONT_FAMILY, 9, "bold")).pack(
+                anchor="e", pady=(0, 5)
+            )
 
-            btns = tk.Frame(right, bg=BG_CARD_ALT)
+            btns = tk.Frame(right, bg=BG_CARD)
             btns.pack(anchor="e")
 
             if not enabled:
-                # Both Standard User and Admin can ENABLE a filter list.
                 _make_button(
                     btns,
                     "Enable",
@@ -555,7 +862,6 @@ class NazarGuardApp:
                     pady=3,
                 ).pack(side="left")
             elif self.is_admin:
-                # Only Admin can DISABLE an enabled filter list.
                 _make_button(
                     btns,
                     "Disable",
@@ -563,7 +869,7 @@ class NazarGuardApp:
                     bg=BG_DANGER,
                     fg=FG_DANGER,
                     hover_bg=BG_DANGER_H,
-                    border="#733939",
+                    border=BORDER_DANGER,
                     font_size=8,
                     padx=10,
                     pady=3,
@@ -577,7 +883,7 @@ class NazarGuardApp:
                     bg=BG_DANGER,
                     fg=FG_DANGER,
                     hover_bg=BG_DANGER_H,
-                    border="#733939",
+                    border=BORDER_DANGER,
                     font_size=8,
                     padx=8,
                     pady=3,
@@ -615,7 +921,7 @@ class NazarGuardApp:
             messagebox.showerror("Denied", resp.get("error", "Request failed."))
 
     def add_filter_url(self) -> None:
-        url = self.filter_url_entry.get().strip()
+        url = self.filter_url_entry.get_value()
         if not url:
             return
         if not self.is_admin:
@@ -627,14 +933,13 @@ class NazarGuardApp:
                 return
         resp = send_ipc_request("add_filter_url", url=url)
         if resp.get("ok"):
-            self.filter_url_entry.delete(0, tk.END)
+            self.filter_url_entry.clear_value()
             self.filter_notice_var.set(resp.get("message", "Filter URL added and download triggered."))
             self.refresh()
         else:
             self.filter_notice_var.set(resp.get("error", "Could not add filter URL."))
 
     def _tick(self) -> None:
-        """Refresh by itself: every second during an update, otherwise every 5 seconds."""
         delay = 5000
         try:
             if self.refresh():
@@ -647,10 +952,13 @@ class NazarGuardApp:
         running = bool(resp.get("running"))
         self.update_lists = resp.get("lists", {})
         self.update_var.set(resp.get("message", ""))
-        self.update_btn.configure(state="disabled" if running else "normal",
-                                  text="Updating..." if running else "Update enabled lists now")
+        self.update_btn.configure(
+            state="disabled" if running else "normal",
+            text="Updating..." if running else "Update lists now",
+        )
+        self.filter_retry_btn.configure(state="disabled" if running else "normal")
         if running and not self.progress.winfo_ismapped():
-            self.progress.pack(fill="x", pady=(4, 0))
+            self.progress.pack(fill="x", pady=(8, 0))
             self.progress.start(12)
         elif not running:
             self.progress.stop()
@@ -659,7 +967,7 @@ class NazarGuardApp:
 
     @staticmethod
     def _sync_listbox(box: tk.Listbox, items: list) -> None:
-        if list(box.get(0, tk.END)) != items:  # keep the Admin's selection otherwise
+        if list(box.get(0, tk.END)) != items:
             box.delete(0, tk.END)
             box.insert(tk.END, *items)
 
@@ -667,33 +975,35 @@ class NazarGuardApp:
         st = send_ipc_request("get_status")
         if not st.get("ok"):
             self.pill_var.set("● Offline")
-            self.pill_lbl.configure(fg=FG_DANGER)
+            self.pill_lbl.configure(fg=FG_DANGER, bg=BG_PILL_ERR)
             self.status_title_var.set("NazarGuardService unreachable")
             self.role_var.set(st.get("error", "Cannot connect to service"))
+            self.role_badge_var.set("OFFLINE")
             return False
 
         self.is_admin = st.get("role") == "administrator"
         self.protection_enabled = bool(st.get("protection_enabled", True))
 
         if self.protection_enabled:
-            self.pill_var.set("● On")
-            self.pill_lbl.configure(fg=FG_MINT)
+            self.pill_var.set("● Active")
+            self.pill_lbl.configure(fg=FG_MINT, bg=BG_PILL_OK)
             self.status_title_var.set("Windows Protection Active")
         else:
             self.pill_var.set("● Paused")
-            self.pill_lbl.configure(fg=FG_WARN)
+            self.pill_lbl.configure(fg=FG_WARN, bg=BG_PILL_WARN)
             self.status_title_var.set("Protection Paused (Admin)")
 
+        self.role_badge_var.set("ADMIN" if self.is_admin else "STANDARD")
         role_text = "Administrator (Full Control)" if self.is_admin else "Standard User (Add-Only)"
         self.role_var.set(f"{role_text} · {st.get('username', '')}")
 
         self.dns_count_var.set(f"{st.get('dns_blocked_domains', 0):,}")
         self.dom_count_var.set(f"{st.get('manual_domain_count', 0):,}")
         self.kw_count_var.set(f"{st.get('keyword_count', 0):,}")
-        self.sync_var.set(f"Last sync: {st.get('last_reconcile_utc', 'never')}")
+        self.sync_var.set(f"Last sync: {_friendly_time(st.get('last_reconcile_utc'))}")
 
         if self.is_admin:
-            self.toggle_btn.configure(text="Disable" if self.protection_enabled else "Enable")
+            self.toggle_btn.configure(text="Pause" if self.protection_enabled else "Resume")
             self.toggle_btn.pack(side="left")
 
             self.dom_hidden_lbl.pack_forget()
@@ -723,7 +1033,7 @@ class NazarGuardApp:
         return running
 
     def add_domain(self) -> None:
-        val = self.domain_entry.get().strip()
+        val = self.domain_entry.get_value()
         if not val:
             return
         if not self.is_admin:
@@ -735,7 +1045,7 @@ class NazarGuardApp:
                 return
         resp = send_ipc_request("add_domain", value=val)
         if resp.get("ok"):
-            self.domain_entry.delete(0, tk.END)
+            self.domain_entry.clear_value()
             self.dom_notice_var.set(f"Blocked: {resp.get('value', val)}")
             self.refresh()
         else:
@@ -754,7 +1064,7 @@ class NazarGuardApp:
             messagebox.showerror("Denied", resp.get("error", "Request failed."))
 
     def add_keyword(self) -> None:
-        val = self.keyword_entry.get().strip()
+        val = self.keyword_entry.get_value()
         if not val:
             return
         if not self.is_admin:
@@ -766,7 +1076,7 @@ class NazarGuardApp:
                 return
         resp = send_ipc_request("add_keyword", value=val)
         if resp.get("ok"):
-            self.keyword_entry.delete(0, tk.END)
+            self.keyword_entry.clear_value()
             self.kw_notice_var.set(f"Blocked keyword: {resp.get('value', val)}")
             self.refresh()
         else:
