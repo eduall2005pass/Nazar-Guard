@@ -238,14 +238,17 @@ def enforce_system_dns(bind_ip: str, logger: logging.Logger) -> None:
     if not re.match(r"^\d{1,3}(?:\.\d{1,3}){3}$", ip):
         return
     ps_script = (
-        f"$target = @('{ip}'); "
+        f"$target4 = @('{ip}'); "
+        "$targetAll = @($target4 + '::1'); "
         "$changed = $false; "
         "$adapters = Get-NetAdapter -ErrorAction SilentlyContinue | "
         "Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback|Virtual' }; "
         "foreach ($a in $adapters) { "
-        "$cur = @((Get-DnsClientServerAddress -InterfaceIndex $a.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).ServerAddresses); "
-        "if (($cur -join ',') -ne ($target -join ',')) { "
-        "Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ServerAddresses $target -ErrorAction SilentlyContinue; "
+        "$cur4 = @((Get-DnsClientServerAddress -InterfaceIndex $a.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).ServerAddresses); "
+        "$cur6 = @((Get-DnsClientServerAddress -InterfaceIndex $a.ifIndex -AddressFamily IPv6 -ErrorAction SilentlyContinue).ServerAddresses); "
+        "$bad6 = @($cur6 | Where-Object { $_ -and $_ -ne '::1' }); "
+        "if (($cur4 -join ',') -ne ($target4 -join ',') -or $bad6.Count -gt 0) { "
+        "Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ServerAddresses $targetAll -ErrorAction SilentlyContinue; "
         "Write-Output $a.Name; "
         "$changed = $true "
         "} }; "

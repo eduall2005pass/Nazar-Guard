@@ -373,7 +373,7 @@ if ($SetSystemDns) {
     if ($cfg.dns_server.enabled) {
         # Point Windows strictly to local 127.0.0.1 so Windows does not bypass blocking
         # via parallel queries to a secondary public DNS server.
-        $dnsServers += @($cfg.dns_server.bind_ip)
+        $dnsServers += @($cfg.dns_server.bind_ip, "::1")
     } else {
         if ($cfg.dns.ipv4_servers) { $dnsServers += $cfg.dns.ipv4_servers }
         if ($cfg.dns.ipv6_servers) { $dnsServers += $cfg.dns.ipv6_servers }
