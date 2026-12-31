@@ -394,6 +394,22 @@ for ($i = 1; $i -le 2; $i++) {
         Start-Sleep -Seconds 2
     }
 }
+# 10. Register SYSTEM self-healing watchdog task (auto-starts service if stopped/offline)
+try {
+    $WatchdogName = "NazarGuardWatchdog"
+    $WatchdogCmd  = "if ((Get-Service -Name '$ServiceName' -ErrorAction SilentlyContinue).Status -ne 'Running') { Start-Service -Name '$ServiceName' -ErrorAction SilentlyContinue }"
+    $Action   = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"$WatchdogCmd`""
+    $TrigBoot = New-ScheduledTaskTrigger -AtStartup
+    $TrigRep  = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 2) -RepetitionDuration (New-TimeSpan -Days 3650)
+    $Principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
+    $Settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew
+    Unregister-ScheduledTask -TaskName $WatchdogName -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
+    Register-ScheduledTask -TaskName $WatchdogName -Action $Action -Trigger @($TrigBoot, $TrigRep) -Principal $Principal -Settings $Settings -Force | Out-Null
+    Write-Host "[OK] Registered self-healing watchdog task: $WatchdogName (every 2 min)." -ForegroundColor Green
+} catch {
+    Write-Host "[WARN] Could not register watchdog task: $_" -ForegroundColor Yellow
+}
+
 Write-Host "[OK] $ServiceName is now RUNNING for ALL Windows users." -ForegroundColor Green
 try { Stop-Transcript | Out-Null } catch {}
 Write-Host "`nNext steps:" -ForegroundColor Cyan

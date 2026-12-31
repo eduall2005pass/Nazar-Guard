@@ -296,6 +296,22 @@ class NazarGuardService(win32serviceutil.ServiceFramework):
             force = self.force_download_flag.is_set()
             if force:
                 self.force_download_flag.clear()
+            if config.get("dns_server", {}).get("enabled", True) and self.dns_server is None:
+                ds_cfg = config.get("dns_server", {})
+                try:
+                    self.dns_server = LocalDnsServer(
+                        self.dns_matcher,
+                        bind_ip=str(ds_cfg.get("bind_ip", "127.0.0.1")),
+                        port=int(ds_cfg.get("port", 53)),
+                        upstreams=ds_cfg.get("upstreams", ["1.1.1.3", "1.0.0.3", "94.140.14.15", "94.140.15.16"]),
+                        timeout_seconds=float(ds_cfg.get("upstream_timeout_seconds", 2.5)),
+                        logger=self.logger,
+                    )
+                    self.dns_server.start()
+                    self.logger.info("Self-healed local DNS server inside reconcile loop.")
+                except Exception as exc:
+                    self.dns_server = None
+                    self.logger.warning("DNS server self-heal retry failed: %s", exc)
             try:
                 run_enforcement_cycle(self.logger, force_download=force, dns_matcher=self.dns_matcher)
             except Exception as exc:

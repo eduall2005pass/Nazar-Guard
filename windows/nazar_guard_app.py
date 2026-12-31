@@ -13,6 +13,7 @@ Permissions (enforced on the backend by NazarGuardService):
 
 from __future__ import annotations
 
+import subprocess
 import sys
 import tkinter as tk
 from datetime import datetime
@@ -412,6 +413,18 @@ class NazarGuardApp:
             fg=FG_DANGER,
             hover_bg=BG_DANGER_H,
             border=BORDER_DANGER,
+            padx=12,
+            pady=7,
+        )
+        self.start_svc_btn = _make_button(
+            btn_row,
+            "Start Service",
+            self.start_service,
+            bg=BG_BTN,
+            fg=FG_MINT,
+            hover_bg=BG_BTN_HOVER,
+            border=BORDER_INPUT,
+            bold=True,
             padx=12,
             pady=7,
         )
@@ -989,6 +1002,8 @@ class NazarGuardApp:
             self.status_title_var.set("NazarGuardService is not running")
             self.role_var.set(err_msg)
             self.role_badge_var.set("OFFLINE")
+            self.toggle_btn.pack_forget()
+            self.start_svc_btn.pack(side="left")
             return False
 
         self.is_admin = st.get("role") == "administrator"
@@ -1003,6 +1018,7 @@ class NazarGuardApp:
             self.pill_lbl.configure(fg=FG_WARN, bg=BG_PILL_WARN)
             self.status_title_var.set("Protection Paused (Admin)")
 
+        self.start_svc_btn.pack_forget()
         self.role_badge_var.set("ADMIN" if self.is_admin else "STANDARD")
         role_text = "Administrator (Full Control)" if self.is_admin else "Standard User (Add-Only)"
         self.role_var.set(f"{role_text} · {st.get('username', '')}")
@@ -1111,6 +1127,24 @@ class NazarGuardApp:
             self.refresh()
         else:
             messagebox.showerror("Denied", resp.get("error", "Request failed."))
+
+    def start_service(self) -> None:
+        try:
+            res = subprocess.run(
+                ["sc", "start", "NazarGuardService"],
+                check=False,
+                capture_output=True,
+                text=True,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if res.returncode == 0 or "already running" in (res.stdout + res.stderr).lower():
+                self.update_var.set("Starting NazarGuardService... please wait 2 seconds.")
+                self.root.after(2000, self.refresh)
+            else:
+                msg = (res.stderr or res.stdout or "Access denied. Run Nazar Guard as Administrator.").strip()
+                messagebox.showerror("Could not start service", msg)
+        except Exception as exc:
+            messagebox.showerror("Error", str(exc))
 
     def force_update(self) -> None:
         resp = send_ipc_request("force_update")

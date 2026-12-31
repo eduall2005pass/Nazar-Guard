@@ -51,6 +51,7 @@ foreach ($procName in @("NazarGuardApp", "NazarGuardHost", "NazarGuardAdmin")) {
 }
 
 # 2. Stop & remove Windows Service
+Unregister-ScheduledTask -TaskName "NazarGuardWatchdog" -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
 $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
 if ($svc) {
     if ($svc.Status -ne "Stopped") {
