@@ -176,37 +176,51 @@ class NazarGuardIPCServer:
             sa,
         )
 
+    def _handle_client(self, pipe_handle) -> None:
+        import win32api
+        import win32pipe
+
+        try:
+            request = _read_frame(pipe_handle)
+            if request is None:
+                _write_frame(pipe_handle, {"ok": False, "code": 400, "error": "Invalid IPC request."})
+                return
+
+            caller = _get_caller_identity(pipe_handle)
+            response = dispatch_request(
+                request,
+                caller,
+                self.paths,
+                self.logger,
+                on_change=self.on_change,
+            )
+            _write_frame(pipe_handle, response)
+        except Exception as exc:
+            if not self._stop_event.is_set():
+                self.logger.warning("IPC client handling error: %s", exc)
+        finally:
+            try:
+                win32pipe.DisconnectNamedPipe(pipe_handle)
+            except Exception:
+                pass
+            try:
+                win32api.CloseHandle(pipe_handle)
+            except Exception:
+                pass
+
     def _serve_loop(self) -> None:
         import win32api
         import win32pipe
 
+        # Pre-create the first listening instance so the pipe name stays alive across accepts.
+        next_pipe = None
         while not self._stop_event.is_set():
             pipe_handle = None
             try:
-                pipe_handle = self._create_pipe()
+                pipe_handle = next_pipe if next_pipe is not None else self._create_pipe()
+                next_pipe = None
                 win32pipe.ConnectNamedPipe(pipe_handle, None)
                 if self._stop_event.is_set():
-                    break
-
-                request = _read_frame(pipe_handle)
-                if request is None:
-                    _write_frame(pipe_handle, {"ok": False, "code": 400, "error": "Invalid IPC request."})
-                    continue
-
-                caller = _get_caller_identity(pipe_handle)
-                response = dispatch_request(
-                    request,
-                    caller,
-                    self.paths,
-                    self.logger,
-                    on_change=self.on_change,
-                )
-                _write_frame(pipe_handle, response)
-            except Exception as exc:
-                if not self._stop_event.is_set():
-                    self.logger.warning("IPC client handling error: %s", exc)
-            finally:
-                if pipe_handle is not None:
                     try:
                         win32pipe.DisconnectNamedPipe(pipe_handle)
                     except Exception:
@@ -215,3 +229,35 @@ class NazarGuardIPCServer:
                         win32api.CloseHandle(pipe_handle)
                     except Exception:
                         pass
+                    break
+
+                # Immediately allocate the next instance before dispatching the worker thread
+                # so Windows never reports ERROR_FILE_NOT_FOUND between rapid back-to-back requests.
+                try:
+                    next_pipe = self._create_pipe()
+                except Exception as exc:
+                    next_pipe = None
+                    self.logger.warning("Failed pre-creating next IPC pipe instance: %s", exc)
+
+                worker = threading.Thread(
+                    target=self._handle_client,
+                    args=(pipe_handle,),
+                    name="NazarGuardIPC-Worker",
+                    daemon=True,
+                )
+                pipe_handle = None  # Ownership transferred to worker thread.
+                worker.start()
+            except Exception as exc:
+                if not self._stop_event.is_set():
+                    self.logger.warning("IPC accept loop error: %s", exc)
+                if pipe_handle is not None:
+                    try:
+                        win32api.CloseHandle(pipe_handle)
+                    except Exception:
+                        pass
+
+        if next_pipe is not None:
+            try:
+                win32api.CloseHandle(next_pipe)
+            except Exception:
+                pass

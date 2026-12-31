@@ -967,6 +967,8 @@ class NazarGuardApp:
 
     def _show_update_status(self) -> bool:
         resp = send_ipc_request("get_update_status")
+        if not resp.get("ok"):
+            return False
         running = bool(resp.get("running"))
         self.update_lists = resp.get("lists", {})
         self.update_var.set(resp.get("message", ""))
