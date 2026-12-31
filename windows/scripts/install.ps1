@@ -234,18 +234,20 @@ $CfgDest = Join-Path $ConfigDir "config.json"
 if (Test-Path $CfgDest) {
     try {
         $cfgObj = Get-Content $CfgDest -Raw -Encoding UTF8 | ConvertFrom-Json
-        $cfgObj.enable_hosts_blocking = $true
+        # Disable heavy hosts blocking by default (Local DNS handles blocking much faster).
+        $cfgObj.enable_hosts_blocking = $false
         if ($cfgObj.dns_server) {
             $curUp = @($cfgObj.dns_server.upstreams)
             foreach ($u in @("1.1.1.3", "1.0.0.3", "94.140.14.15", "94.140.15.16")) {
                 if ($curUp -notcontains $u) { $curUp += $u }
             }
             $cfgObj.dns_server.upstreams = $curUp
+            $cfgObj.dns_server.upstream_timeout_seconds = 1.2
         }
         # Set-Content -Encoding UTF8 adds a BOM on PowerShell 5.1; write without one.
         $json = $cfgObj | ConvertTo-Json -Depth 10
         [IO.File]::WriteAllText($CfgDest, $json, (New-Object Text.UTF8Encoding($false)))
-        Write-Host "[OK] Upgraded config.json (hosts blocking + fallback DNS upstreams)." -ForegroundColor Green
+        Write-Host "[OK] Upgraded config.json (fast DNS cache mode + fallback upstreams)." -ForegroundColor Green
     } catch {
         Write-Host "[WARN] Could not auto-upgrade config.json: $_" -ForegroundColor Yellow
     }

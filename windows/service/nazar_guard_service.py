@@ -90,7 +90,7 @@ def run_enforcement_cycle(logger: logging.Logger, force_download: bool = False, 
         save_json(
             PUBLIC_SYNC_PATH,
             {
-                "service_version": "1.4.9",
+                "service_version": "1.4.12",
                 "protection_enabled": False,
                 "last_reconcile_utc": state["last_reconcile_utc"],
                 "managed_hosts_domains": 0,
@@ -176,6 +176,8 @@ def run_enforcement_cycle(logger: logging.Logger, force_download: bool = False, 
             max_entries=int(config.get("max_hosts_entries", 25000)),
             logger=logger,
         )
+    else:
+        remove_hosts_blocklist(logger)
 
     if config.get("enable_edge_policies", True):
         apply_edge_policies(config, keywords, logger)
@@ -198,7 +200,7 @@ def run_enforcement_cycle(logger: logging.Logger, force_download: bool = False, 
     save_json(
         PUBLIC_SYNC_PATH,
         {
-            "service_version": "1.4.9",
+            "service_version": "1.4.12",
             "protection_enabled": True,
             "last_reconcile_utc": state["last_reconcile_utc"],
             "managed_hosts_domains": hosts_count,
@@ -265,7 +267,7 @@ class NazarGuardService(win32serviceutil.ServiceFramework):
     def SvcDoRun(self):
         self.ReportServiceStatus(win32service.SERVICE_START_PENDING)
         servicemanager.LogInfoMsg("NazarGuardService started.")
-        self.logger.info("NazarGuardService started (v1.4.10).")
+        self.logger.info("NazarGuardService started (v1.4.12).")
         try:
             self.ipc_server.start()
         except Exception as exc:
@@ -280,7 +282,7 @@ class NazarGuardService(win32serviceutil.ServiceFramework):
                     bind_ip=str(ds_cfg.get("bind_ip", "127.0.0.1")),
                     port=int(ds_cfg.get("port", 53)),
                     upstreams=ds_cfg.get("upstreams", ["1.1.1.3", "1.0.0.3", "94.140.14.15", "94.140.15.16"]),
-                    timeout_seconds=float(ds_cfg.get("upstream_timeout_seconds", 2.5)),
+                    timeout_seconds=float(ds_cfg.get("upstream_timeout_seconds", 1.2)),
                     logger=self.logger,
                 )
                 self.dns_server.start()
@@ -321,7 +323,7 @@ class NazarGuardService(win32serviceutil.ServiceFramework):
                         bind_ip=str(ds_cfg.get("bind_ip", "127.0.0.1")),
                         port=int(ds_cfg.get("port", 53)),
                         upstreams=ds_cfg.get("upstreams", ["1.1.1.3", "1.0.0.3", "94.140.14.15", "94.140.15.16"]),
-                        timeout_seconds=float(ds_cfg.get("upstream_timeout_seconds", 2.5)),
+                        timeout_seconds=float(ds_cfg.get("upstream_timeout_seconds", 1.2)),
                         logger=self.logger,
                     )
                     self.dns_server.start()

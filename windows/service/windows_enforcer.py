@@ -137,13 +137,19 @@ def apply_edge_policies(config: dict, keywords: List[str], logger: logging.Logge
     # Keywords are NOT written to URLBlocklist (Edge ignores *word* patterns and caps it
     # at 1000); the title agent and the extension enforce them.
     block = read_policy_list("url_blocklist.txt")
-    if ep.get("block_extensions_page", False):
-        block.insert(0, "edge://extensions")
     if len(block) > 1000:
-        logger.warning("URLBlocklist has %d entries; Edge ignores those after 1000.", len(block))
+        logger.warning("URLBlocklist has %d entries; browsers ignore those after 1000.", len(block))
     allow = read_policy_list("url_allowlist.txt")
+    ext_pages = {
+        EDGE_POLICY_SUBKEY: "edge://extensions",
+        r"SOFTWARE\Policies\Google\Chrome": "chrome://extensions",
+        r"SOFTWARE\Policies\BraveSoftware\Brave": "brave://extensions",
+    }
     for browser_subkey in (EDGE_POLICY_SUBKEY,) + CHROMIUM_DOH_SUBKEYS:
-        write_policy_list("URLBlocklist", block, base_subkey=browser_subkey)
+        b_block = list(block)
+        if ep.get("block_extensions_page", False) and browser_subkey in ext_pages:
+            b_block.insert(0, ext_pages[browser_subkey])
+        write_policy_list("URLBlocklist", b_block, base_subkey=browser_subkey)
         write_policy_list("URLAllowlist", allow, base_subkey=browser_subkey)
     extensions = read_policy_list("extension_allowlist.txt")
     write_policy_list("ExtensionInstallAllowlist", extensions, keep_existing=True)
