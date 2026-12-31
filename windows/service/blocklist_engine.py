@@ -154,7 +154,7 @@ def read_list_file(path: Path) -> List[str]:
     if not path.exists():
         return []
     entries: List[str] = []
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+    for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
@@ -501,7 +501,8 @@ def save_cached_domains(cache_file: Path, domains: Iterable[str]) -> None:
 def load_json(path: Path, default: dict) -> dict:
     if not path.exists():
         return dict(default)
-    return json.loads(path.read_text(encoding="utf-8"))
+    # utf-8-sig: Windows PowerShell 5.1 and Notepad may prefix files with a BOM.
+    return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
 def save_json(path: Path, data: dict) -> None:

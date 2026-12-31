@@ -244,6 +244,14 @@ class NazarGuardService(win32serviceutil.ServiceFramework):
             self.force_download_flag.set()
         win32event.SetEvent(self.wake_event)
 
+    def _load_config(self) -> dict:
+        """A broken config.json must not take the service (and IPC) down."""
+        try:
+            return load_json(CONFIG_PATH, {})
+        except (OSError, ValueError) as exc:
+            self.logger.error("Cannot read %s: %s", CONFIG_PATH, exc)
+            return {}
+
     def SvcStop(self):
         self.ReportServiceStatus(win32service.SERVICE_STOP_PENDING)
         self.logger.info("Service stop requested by authorized administrator/SCM.")
@@ -255,11 +263,10 @@ class NazarGuardService(win32serviceutil.ServiceFramework):
         win32event.SetEvent(self.stop_event)
 
     def SvcDoRun(self):
-        self.ReportServiceStatus(win32service.SERVICE_START_PENDING)
         servicemanager.LogInfoMsg("NazarGuardService started.")
         self.logger.info("NazarGuardService started (v1.3.12).")
         self.ipc_server.start()
-        cfg = load_json(CONFIG_PATH, {})
+        cfg = self._load_config()
         ds_cfg = cfg.get("dns_server", {})
         if ds_cfg.get("enabled", True):
             for attempt in range(1, 4):
@@ -287,12 +294,11 @@ class NazarGuardService(win32serviceutil.ServiceFramework):
             self.logger.exception("Initial enforcement cycle failed: %s", exc)
             servicemanager.LogErrorMsg(f"NazarGuardService initial cycle error: {exc}")
 
-        if load_json(CONFIG_PATH, {}).get("agent", {}).get("enabled", True):
+        if self._load_config().get("agent", {}).get("enabled", True):
             self.agent_monitor.start()
-        self.ReportServiceStatus(win32service.SERVICE_RUNNING)
 
         while self.running:
-            config = load_json(CONFIG_PATH, {})
+            config = self._load_config()
             interval_ms = max(15, int(config.get("reconcile_interval_seconds", 60))) * 1000
             rc = win32event.WaitForMultipleObjects(
                 [self.stop_event, self.wake_event], False, interval_ms

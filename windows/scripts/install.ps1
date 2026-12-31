@@ -131,8 +131,12 @@ foreach ($procName in @("NazarGuardApp", "NazarGuardHost")) {
 New-Item -Path $LogDir -ItemType Directory -Force | Out-Null
 try { Start-Transcript -Path (Join-Path $LogDir "install.log") -Append | Out-Null } catch {}
 
+# An old watchdog must not restart the service while files are being replaced
+Unregister-ScheduledTask -TaskName "NazarGuardWatchdog" -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
+
 $existingSvc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
 if ($existingSvc) {
+    Set-Service -Name $ServiceName -StartupType Automatic -ErrorAction SilentlyContinue
     Write-Host "[INFO] Stopping existing $ServiceName..." -ForegroundColor Yellow
     if ($existingSvc.Status -ne "Stopped") {
         try {
@@ -238,7 +242,9 @@ if (Test-Path $CfgDest) {
             }
             $cfgObj.dns_server.upstreams = $curUp
         }
-        $cfgObj | ConvertTo-Json -Depth 10 | Set-Content -Path $CfgDest -Encoding UTF8
+        # Set-Content -Encoding UTF8 adds a BOM on PowerShell 5.1; write without one.
+        $json = $cfgObj | ConvertTo-Json -Depth 10
+        [IO.File]::WriteAllText($CfgDest, $json, (New-Object Text.UTF8Encoding($false)))
         Write-Host "[OK] Upgraded config.json (hosts blocking + fallback DNS upstreams)." -ForegroundColor Green
     } catch {
         Write-Host "[WARN] Could not auto-upgrade config.json: $_" -ForegroundColor Yellow
@@ -373,31 +379,21 @@ if ($SetSystemDns) {
     if ($dnsServers.Count -gt 0) {
         $adapters = Get-NetAdapter | Where-Object { $_.Status -eq "Up" -and $_.InterfaceDescription -notmatch "Loopback|Virtual" }
         foreach ($adapter in $adapters) {
-            Set-DnsClientServerAddress -InterfaceIndex $adapter.ifIndex -ServerAddresses $dnsServers
-            Write-Host "[OK] Set system DNS on adapter '$($adapter.Name)' -> $($dnsServers -join ', ')" -ForegroundColor Green
+            try {
+                Set-DnsClientServerAddress -InterfaceIndex $adapter.ifIndex -ServerAddresses $dnsServers
+                Write-Host "[OK] Set system DNS on adapter '$($adapter.Name)' -> $($dnsServers -join ', ')" -ForegroundColor Green
+            } catch {
+                Write-Host "[WARN] Could not set DNS on adapter '$($adapter.Name)': $_" -ForegroundColor Yellow
+            }
         }
         Clear-DnsClientCache
     }
 }
 
-# 9. Configure auto-restart on crash and start the service (retry once if slow)
-& sc.exe failure $ServiceName reset= 60 actions= restart/2000/restart/2000/restart/5000 | Out-Null
-for ($i = 1; $i -le 2; $i++) {
-    try {
-        Start-Service -Name $ServiceName -ErrorAction Stop
-        $svc = Get-Service -Name $ServiceName
-        $svc.WaitForStatus("Running", [TimeSpan]::FromSeconds(25))
-        break
-    } catch {
-        Write-Host "[WARN] Start-Service attempt $i failed: $_" -ForegroundColor Yellow
-        if ($i -eq 2) { throw }
-        Start-Sleep -Seconds 2
-    }
-}
-# 10. Register SYSTEM self-healing watchdog task (auto-starts service if stopped/offline)
+# 9. Register SYSTEM self-healing watchdog task (auto-starts service if stopped/offline)
 try {
     $WatchdogName = "NazarGuardWatchdog"
-    $WatchdogCmd  = "if ((Get-Service -Name '$ServiceName' -ErrorAction SilentlyContinue).Status -ne 'Running') { Start-Service -Name '$ServiceName' -ErrorAction SilentlyContinue }"
+    $WatchdogCmd  = "if ((Get-Service -Name '$ServiceName' -ErrorAction SilentlyContinue).Status -ne 'Running') { Set-Service -Name '$ServiceName' -StartupType Automatic -ErrorAction SilentlyContinue; Start-Service -Name '$ServiceName' -ErrorAction SilentlyContinue }"
     $Action   = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"$WatchdogCmd`""
     $TrigBoot = New-ScheduledTaskTrigger -AtStartup
     $TrigRep  = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 2) -RepetitionDuration (New-TimeSpan -Days 3650)
@@ -408,6 +404,29 @@ try {
     Write-Host "[OK] Registered self-healing watchdog task: $WatchdogName (every 2 min)." -ForegroundColor Green
 } catch {
     Write-Host "[WARN] Could not register watchdog task: $_" -ForegroundColor Yellow
+}
+
+# 10. Force-enable and start the service, then confirm it stays running.
+# Registered after the watchdog so a failed start is still retried every 2 minutes.
+& sc.exe failure $ServiceName reset= 60 actions= restart/2000/restart/2000/restart/5000 | Out-Null
+$started = $false
+for ($i = 1; $i -le 3; $i++) {
+    try {
+        Set-Service -Name $ServiceName -StartupType Automatic -ErrorAction Stop
+        Start-Service -Name $ServiceName -ErrorAction Stop
+        (Get-Service -Name $ServiceName).WaitForStatus("Running", [TimeSpan]::FromSeconds(25))
+        # RUNNING is reported before initialisation, so check again for an early crash
+        Start-Sleep -Seconds 5
+        if ((Get-Service -Name $ServiceName).Status -ne "Running") { throw "$ServiceName stopped right after starting." }
+        $started = $true
+        break
+    } catch {
+        Write-Host "[WARN] Start-Service attempt $i failed: $_" -ForegroundColor Yellow
+        Start-Sleep -Seconds 2
+    }
+}
+if (-not $started) {
+    throw "$ServiceName did not stay running. See $LogDir\service.log and the Windows Application event log."
 }
 
 Write-Host "[OK] $ServiceName is now RUNNING for ALL Windows users." -ForegroundColor Green
