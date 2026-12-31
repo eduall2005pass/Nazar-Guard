@@ -93,7 +93,7 @@ def run_enforcement_cycle(logger: logging.Logger, force_download: bool = False, 
         save_json(
             PUBLIC_SYNC_PATH,
             {
-                "service_version": "1.4.12",
+                "service_version": "1.5.0",
                 "protection_enabled": False,
                 "last_reconcile_utc": state["last_reconcile_utc"],
                 "managed_hosts_domains": 0,
@@ -242,7 +242,7 @@ def run_enforcement_cycle(logger: logging.Logger, force_download: bool = False, 
     save_json(
         PUBLIC_SYNC_PATH,
         {
-            "service_version": "1.4.12",
+            "service_version": "1.5.0",
             "protection_enabled": True,
             "last_reconcile_utc": state["last_reconcile_utc"],
             "managed_hosts_domains": hosts_count,
@@ -309,7 +309,7 @@ class NazarGuardService(win32serviceutil.ServiceFramework):
     def SvcDoRun(self):
         self.ReportServiceStatus(win32service.SERVICE_START_PENDING)
         servicemanager.LogInfoMsg("NazarGuardService started.")
-        self.logger.info("NazarGuardService started (v1.4.12).")
+        self.logger.info("NazarGuardService started (v1.5.0).")
         try:
             self.ipc_server.start()
         except Exception as exc:

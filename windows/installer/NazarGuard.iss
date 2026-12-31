@@ -1,11 +1,11 @@
-; Nazar Guard Windows Protection System - Inno Setup 6 Installer Script (v1.4.9)
+; Nazar Guard Windows Protection System - Inno Setup 6 Installer Script (v1.5.0)
 ; Build on Windows AFTER running scripts\build-exe.ps1:
 ;   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\NazarGuard.iss
 ; Or simply run:
 ;   powershell -ExecutionPolicy Bypass -File .\scripts\build-exe.ps1 -BuildInstaller
 
 #define MyAppName      "Nazar Guard Windows Protection"
-#define MyAppVersion   "1.4.9"
+#define MyAppVersion   "1.5.0"
 #define MyAppPublisher "Nazar Guard"
 #define MyAppExeName   "NazarGuardApp.exe"
 

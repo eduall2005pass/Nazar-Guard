@@ -1,6 +1,6 @@
 #requires -RunAsAdministrator
 <#
-  Nazar Guard Windows Protection System - Machine-Wide Installer (v1.4.9)
+  Nazar Guard Windows Protection System - Machine-Wide Installer (v1.5.0)
   Windows 11 Pro | Windows PowerShell 5.1+
 
   Installs ONCE as Administrator for ALL existing and future Windows users:
@@ -41,7 +41,7 @@ if (-not $currentPrincipal.IsInRole([Security.Principal.WindowsBuiltInRole]::Adm
     throw "ERROR: Administrator privileges are required to install Nazar Guard machine-wide."
 }
 
-$AppVersion        = "1.4.9"
+$AppVersion        = "1.5.0"
 $ProjectRoot       = Split-Path -Parent $PSScriptRoot
 $InstallDir        = "C:\Program Files\NazarGuard"
 $ScriptsDest       = Join-Path $InstallDir "scripts"
