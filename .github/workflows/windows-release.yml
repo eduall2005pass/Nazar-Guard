@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v1.3.1-fixed)"
+        description: "Release tag (e.g. v1.3.6)"
         required: false
-        default: "v1.3.1-fixed"
+        default: "v1.3.6"
 
 permissions:
   contents: write
@@ -37,6 +37,19 @@ jobs:
       - name: Build EXEs and single-file installer
         run: |
           powershell -ExecutionPolicy Bypass -File .\scripts\build-exe.ps1 -Clean -BuildInstaller
+
+      - name: Rename installer asset to match release tag
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          $setup = Get-ChildItem .\dist\NazarGuard-Setup-*.exe | Select-Object -First 1
+          if (-not $setup) { throw "Installer EXE not found in dist\" }
+          $targetName = "NazarGuard-Setup-$($env:RELEASE_TAG).exe"
+          $targetPath = Join-Path $setup.DirectoryName $targetName
+          if ($setup.FullName -ne $targetPath) {
+            Move-Item -Path $setup.FullName -Destination $targetPath -Force
+          }
+          Write-Host "Renamed installer asset to: $targetName"
 
       - name: Generate SHA256 checksums
         run: |
