@@ -1,5 +1,5 @@
 <#
-  Nazar Guard Windows Protection System - Security & Machine-Wide Verification (v1.3.1)
+  Nazar Guard Windows Protection System - Security & Machine-Wide Verification (v1.4.9)
   Windows 11 Pro | Windows PowerShell 5.1+
 
   Run as Administrator for full ACL/DACL/HKLM checks, then run again from a

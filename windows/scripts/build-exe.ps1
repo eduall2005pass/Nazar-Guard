@@ -1,5 +1,5 @@
 <#
-  Nazar Guard Windows Protection System - PyInstaller EXE Builder (v1.3.1)
+  Nazar Guard Windows Protection System - PyInstaller EXE Builder (v1.4.9)
   Compatible with Windows PowerShell 5.1+
 
   Builds standalone Windows executables from the PyInstaller .spec files:
@@ -9,7 +9,7 @@
     - dist\NazarGuardHost.exe     (Read-only Edge Native Messaging Host)
 
   Optionally compiles the Inno Setup Windows installer if ISCC.exe is installed:
-    - dist\NazarGuard-Setup-1.3.1.exe
+    - dist\NazarGuard-Setup-1.4.9.exe
 
   Usage (PowerShell 5.1 on Windows 10/11):
     powershell -ExecutionPolicy Bypass -File .\scripts\build-exe.ps1
@@ -54,7 +54,7 @@ $Specs = @(
     @{ Name = "NazarGuardHost";    Spec = "NazarGuardHost.spec";    Exe = "NazarGuardHost.exe"    }
 )
 
-Write-Host "=== Nazar Guard Windows EXE Builder (v1.3.1) ===" -ForegroundColor Cyan
+Write-Host "=== Nazar Guard Windows EXE Builder (v1.4.9) ===" -ForegroundColor Cyan
 Write-Host "[INFO] Project root: $ProjectRoot"
 Write-Host "[INFO] PowerShell:   $($PSVersionTable.PSVersion)"
 
@@ -219,14 +219,14 @@ if ($BuildInstaller) {
     if ($LASTEXITCODE -ne 0) {
         throw "Inno Setup compilation failed."
     }
-    $setupExe = Join-Path $DistDir "NazarGuard-Setup-1.3.12.exe"
+    $setupExe = Join-Path $DistDir "NazarGuard-Setup-1.4.9.exe"
     if (Test-Path $setupExe) {
         $setupHash = (Get-FileHash -Path $setupExe -Algorithm SHA256).Hash
         $setupMb   = [Math]::Round((Get-Item -Path $setupExe).Length / 1MB, 2)
         Write-Host "[OK] Built installer: $setupExe ($setupMb MB) SHA256=$setupHash" -ForegroundColor Green
     }
 } elseif ($isccPath -and (Test-Path $issPath)) {
-    Write-Host "`n[INFO] Inno Setup detected ($isccPath). Pass -BuildInstaller to compile dist\NazarGuard-Setup-1.3.1.exe." -ForegroundColor Yellow
+    Write-Host "`n[INFO] Inno Setup detected ($isccPath). Pass -BuildInstaller to compile dist\NazarGuard-Setup-1.4.9.exe." -ForegroundColor Yellow
 }
 
 Write-Host "`n=== Build Complete ===" -ForegroundColor Green

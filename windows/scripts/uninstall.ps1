@@ -1,6 +1,6 @@
 #requires -RunAsAdministrator
 <#
-  Nazar Guard Windows Protection System - Clean Administrator Uninstaller (v1.3.1)
+  Nazar Guard Windows Protection System - Clean Administrator Uninstaller (v1.4.9)
   Windows 11 Pro | Windows PowerShell 5.1+
 
   Removes the machine-wide installation: service, running processes, all-users
