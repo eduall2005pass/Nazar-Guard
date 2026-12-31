@@ -24,6 +24,7 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 ArchitecturesInstallIn64BitMode=x64compatible
+SetupIconFile=..\build\nazar_guard.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 
 [Languages]
