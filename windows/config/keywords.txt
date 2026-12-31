@@ -1,0 +1,7 @@
+# Administrator-managed URL keyword blocklist.
+# Applied via Microsoft Edge URLBlocklist policy (*<keyword>*).
+# WARNING: Edge URLBlocklist uses substring matching. Avoid short ambiguous
+# words like "sex", "ass", or "hot" to prevent false positives on normal sites.
+# Prefer specific adult terms or unambiguous phrases.
+# Example:
+# adult-example-term

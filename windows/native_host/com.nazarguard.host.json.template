@@ -1,0 +1,9 @@
+{
+  "name": "com.nazarguard.host",
+  "description": "Nazar Guard Windows Service read-only companion host",
+  "path": "C:\\Program Files\\NazarGuard\\native_host\\nazar_guard_host.cmd",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://REPLACE_WITH_EXTENSION_ID/"
+  ]
+}

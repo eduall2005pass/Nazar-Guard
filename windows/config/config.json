@@ -1,0 +1,107 @@
+{
+  "service_name": "NazarGuardService",
+  "display_name": "Nazar Guard Protection Service",
+  "description": "Administrator-managed domain blocklist, DNS filtering, and Microsoft Edge policy enforcement service.",
+  "update_interval_hours": 8,
+  "reconcile_interval_seconds": 60,
+  "max_hosts_entries": 25000,
+  "download_timeout_seconds": 60,
+  "max_download_bytes": 67108864,
+  "enable_hosts_blocking": false,
+  "enable_edge_policies": true,
+  "enable_firewall_dot_block": true,
+  "dns": {
+    "doh_mode": "secure",
+    "doh_template": "https://family.cloudflare-dns.com/dns-query",
+    "ipv4_servers": [
+      "1.1.1.3",
+      "1.0.0.3"
+    ],
+    "ipv6_servers": [
+      "2606:4700:4700::1113",
+      "2606:4700:4700::1003"
+    ]
+  },
+  "edge_policies": {
+    "disable_inprivate": true,
+    "disable_guest_mode": true,
+    "disable_devtools": true,
+    "force_google_safesearch": true,
+    "force_youtube_restrict_strict": true,
+    "block_extensions_page": false,
+    "force_install_extension_id": "",
+    "apply_keyword_url_blocklist": true
+  },
+  "filter_lists": [
+    {
+      "id": "hagezi_nsfw",
+      "name": "HaGeZi NSFW",
+      "enabled": true,
+      "urls": [
+        "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/nsfw-onlydomains.txt",
+        "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/nsfw-onlydomains.txt",
+        "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/nsfw.txt",
+        "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/nsfw.txt"
+      ]
+    },
+    {
+      "id": "oisd_nsfw_small",
+      "name": "OISD NSFW Small",
+      "enabled": false,
+      "urls": [
+        "https://nsfw-small.oisd.nl/domainswild"
+      ]
+    },
+    {
+      "id": "oisd_nsfw",
+      "name": "OISD NSFW",
+      "enabled": false,
+      "urls": [
+        "https://nsfw.oisd.nl/domainswild"
+      ]
+    },
+    {
+      "id": "stevenblack_porn",
+      "name": "StevenBlack Porn Hosts",
+      "enabled": false,
+      "urls": [
+        "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn/hosts"
+      ]
+    },
+    {
+      "id": "blp_porn",
+      "name": "Block List Project - Porn",
+      "enabled": false,
+      "urls": [
+        "https://blocklistproject.github.io/Lists/porn.txt"
+      ]
+    },
+    {
+      "id": "blp_gambling",
+      "name": "Block List Project - Gambling",
+      "enabled": false,
+      "urls": [
+        "https://blocklistproject.github.io/Lists/gambling.txt"
+      ]
+    },
+    {
+      "id": "blp_abuse",
+      "name": "Block List Project - Abuse",
+      "enabled": false,
+      "urls": [
+        "https://blocklistproject.github.io/Lists/abuse.txt"
+      ]
+    }
+  ],
+  "protection_enabled": true,
+  "dns_server": {
+    "enabled": true,
+    "bind_ip": "127.0.0.1",
+    "port": 53,
+    "upstreams": [
+      "1.1.1.3",
+      "1.0.0.3"
+    ],
+    "upstream_timeout_seconds": 2.5
+  }
+}

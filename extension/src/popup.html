@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Nazar Guard</title>
+        <style>
+            * { box-sizing: border-box; }
+            body { width: 340px; margin: 0; background: #101b17; color: #e7f1eb; font: 15px system-ui, sans-serif; }
+            header { background: #214533; color:#f3d789; padding: 12px; display: flex; align-items: center; justify-content: space-between; }
+            h1 { margin: 0; font-size: 23px; }
+            main { margin: 10px; background: #1d2d24; border-radius: 16px; padding: 16px; }
+            section { padding: 11px 0; border-bottom: 1px solid #414141; }
+            section:last-child { border: 0; }
+            h2 { font-size: 16px; margin: 0 0 9px; }
+            .row { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+            .muted { color: #aaa; font-size: 12px; }
+            input { accent-color: #299cf0; }
+            input:disabled { opacity: 1; }
+            .swatch { display: inline-block; width: 18px; height: 18px; border-radius: 50%; background: black; border: 2px solid #777; vertical-align: middle; }
+        </style>
+    </head>
+    <body>
+        <header><img src="assets/nazar-guard-48.png" width="36" height="36" alt=""><h1>Nazar Guard</h1><span>● On</span></header>
+        <main>
+            <section><div class="row"><span>Solid color</span><span><i class="swatch"></i> Black</span></div></section>
+            <section><div class="row"><span>Blur mode</span><strong>Specific</strong></div></section>
+            <section><div class="row"><span>Strictness</span><strong>100%</strong></div></section>
+            <section>
+                <h2>Faces to blur</h2>
+                <div class="row">
+                    <label><input type="checkbox" disabled data-setting="blurMale" /> Male</label>
+                    <label><input type="checkbox" disabled data-setting="blurFemale" /> Female</label>
+                </div>
+            </section>
+            <section>
+                <h2>Media to blur</h2>
+                <div class="row">
+                    <label><input type="checkbox" disabled data-setting="blurImages" /> Images</label>
+                    <label><input type="checkbox" disabled data-setting="blurVideos" /> Videos</label>
+                </div>
+            </section>
+            <section>
+                <div class="row"><span>Blur media on load</span><input type="checkbox" disabled data-setting="blurryStartMode" /></div>
+                <h2 style="margin-top:12px">Unblur on hover</h2>
+                <div class="row">
+                    <label><input type="checkbox" disabled data-setting="unblurImages" /> Images</label>
+                    <label><input type="checkbox" disabled data-setting="unblurVideos" /> Videos</label>
+                </div>
+                <div class="row" style="margin-top:12px"><span>Hide video toggle</span><input type="checkbox" disabled data-setting="hideVideoDetectionToggle" /></div>
+            </section>
+            <p><a href="locked-filters.html" target="_blank" rel="noopener" style="color:#8dbaff">Blocklist Filters</a></p>
+            <p><a href="locked-filters.html#manual" target="_blank" rel="noopener" style="color:#f0ce82">Manual blocklist · Add website</a></p>
+            <p><a href="locked-filters.html#keywords" target="_blank" rel="noopener" style="color:#8de8b2">Keyword blocklist · Add keyword</a></p>
+            <div class="muted" id="serviceSync">Windows service: Standalone mode</div>
+            <div class="muted">Media protection settings are fixed.</div>
+        </main>
+        <script type="module" src="popup.js"></script>
+    </body>
+</html>

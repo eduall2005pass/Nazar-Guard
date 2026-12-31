@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blocklist Filters · Nazar Guard</title>
+<style>
+  :root{color-scheme:dark;font:15px/1.5 system-ui,sans-serif;background:#101b17;color:#e7f1eb}
+  main{max-width:800px;margin:32px auto;padding:0 18px 40px}h1,h2,p{margin:0 0 12px}h2{font-size:1.12rem}
+  .brand{display:flex;align-items:center;gap:10px;color:#e9ca78;font-weight:700;margin-bottom:18px}
+  .panel{border:1px solid #42634d;background:#192a21;border-radius:16px;padding:20px;margin:20px 0}
+  .entry{display:flex;gap:8px;margin:12px 0;flex-wrap:wrap}
+  input[type=url],input[type=text]{font:inherit;color:#e7f1eb;background:#101b17;border:1px solid #4e725b;border-radius:8px;padding:9px 12px;flex:1;min-width:180px}
+  .warning{color:#f0ce82;font-size:.9rem} .domain{overflow-wrap:anywhere}
+  #manualNotice,#keywordNotice{color:#f0ce82;white-space:pre-wrap} #confirmBox[hidden],#keywordConfirmBox[hidden]{display:none}
+  article{background:#1d2d24;border:1px solid #385444;border-radius:12px;padding:15px;margin:10px 0;display:flex;gap:12px;align-items:center;justify-content:space-between}
+  article>div{min-width:0;overflow-wrap:anywhere}.muted{color:#b0c4b7;font-size:.88rem}.tag{color:#8de8b2;font-size:.8rem;font-weight:600}
+  button{font:inherit;border:1px solid #4e725b;background:#244936;color:#e7f1eb;border-radius:8px;padding:8px 12px;cursor:pointer;white-space:nowrap}
+  button:disabled{opacity:.6;cursor:wait}.on{color:#8de8b2;font-weight:600;white-space:nowrap}#notice{white-space:pre-wrap;color:#f0ce82;overflow-wrap:anywhere}
+</style></head><body><main>
+  <div class="brand"><img src="assets/nazar-guard-48.png" width="36" height="36" alt=""> Nazar Guard</div>
+  <h1>Blocklist Filters</h1>
+  <p>AdGuard-style domain filtering. Once enabled, a filter cannot be switched off in this dashboard.</p>
+  <p class="muted">The bundled list is always active. Enabled online lists update every 8 hours while Edge is running. Failed updates retain the previous rules.</p>
+  <section class="panel" id="manual">
+    <h2>Manual blocklist</h2>
+    <p>Add a website to permanently lock it in this dashboard. The domain and its subdomains will be blocked across all paths.</p>
+    <form id="manualForm" class="entry">
+      <input id="domainInput" type="text" placeholder="example.com or https://example.com" aria-label="Website domain" maxlength="2048" required>
+      <button id="addDomain" type="submit">Add domain</button>
+    </form>
+    <div id="confirmBox" hidden>
+      <p class="warning">Block <strong id="confirmDomain"></strong> and all its subdomains? This cannot be undone in the dashboard.</p>
+      <div class="entry"><button id="confirmAdd" type="button">Confirm permanent block</button><button id="cancelAdd" type="button">Cancel</button></div>
+    </div>
+    <p id="manualNotice" role="status" aria-live="polite"></p>
+    <h2>Manually blocked <span class="muted" id="manualCount">0</span></h2>
+    <div id="manualList"><p class="muted">No domains added yet.</p></div>
+  </section>
+  <section class="panel" id="keywords">
+    <h2>Keyword blocklist</h2>
+    <p>Add a word or phrase to permanently lock it in this dashboard. Pages matching it in their URL, search query, title, or metadata will be blocked (whole-word matching). Added keywords cannot be removed.</p>
+    <form id="keywordForm" class="entry">
+      <input id="keywordInput" type="text" placeholder="Enter keyword or phrase" aria-label="Blocked keyword" maxlength="100" required>
+      <button id="addKeyword" type="submit">Add keyword</button>
+    </form>
+    <div id="keywordConfirmBox" hidden>
+      <p class="warning">Block keyword <strong id="confirmKeyword"></strong>? This cannot be undone in the dashboard.</p>
+      <div class="entry"><button id="confirmAddKeyword" type="button">Confirm permanent block</button><button id="cancelAddKeyword" type="button">Cancel</button></div>
+    </div>
+    <p id="keywordNotice" role="status" aria-live="polite"></p>
+    <h2>Blocked keywords <span class="muted" id="keywordCount">0</span></h2>
+    <div id="keywordList"><p class="muted">No keywords added yet.</p></div>
+  </section>
+  <button id="refresh">Update enabled lists now</button>
+  <p id="notice" role="status" aria-live="polite"></p>
+  <h2>Bundled protection</h2><div id="builtin"></div>
+  <h2>Recommended filters</h2><div id="recommended"></div>
+  <h2>Other filters</h2><div id="others"></div>
+</main><script type="module" src="locked-filters.js"></script></body></html>
