@@ -1138,13 +1138,22 @@ class NazarGuardApp:
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             if res.returncode == 0 or "already running" in (res.stdout + res.stderr).lower():
-                self.update_var.set("Starting NazarGuardService... please wait 2 seconds.")
-                self.root.after(2000, self.refresh)
+                self.update_var.set("Starting NazarGuardService... waiting for IPC.")
+                self._poll_service_start(attempt=0)
             else:
                 msg = (res.stderr or res.stdout or "Access denied. Run Nazar Guard as Administrator.").strip()
                 messagebox.showerror("Could not start service", msg)
         except Exception as exc:
             messagebox.showerror("Error", str(exc))
+
+    def _poll_service_start(self, attempt: int) -> None:
+        if self.refresh():
+            self.update_var.set("NazarGuardService is running.")
+            return
+        if attempt < 10:
+            self.root.after(1000, lambda: self._poll_service_start(attempt + 1))
+        else:
+            self.update_var.set("Service started, but IPC is still unavailable.")
 
     def force_update(self) -> None:
         resp = send_ipc_request("force_update")

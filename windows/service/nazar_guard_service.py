@@ -90,7 +90,7 @@ def run_enforcement_cycle(logger: logging.Logger, force_download: bool = False, 
         save_json(
             PUBLIC_SYNC_PATH,
             {
-                "service_version": "1.3.0",
+                "service_version": "1.3.12",
                 "protection_enabled": False,
                 "last_reconcile_utc": state["last_reconcile_utc"],
                 "managed_hosts_domains": 0,
@@ -198,7 +198,7 @@ def run_enforcement_cycle(logger: logging.Logger, force_download: bool = False, 
     save_json(
         PUBLIC_SYNC_PATH,
         {
-            "service_version": "1.3.0",
+            "service_version": "1.3.12",
             "protection_enabled": True,
             "last_reconcile_utc": state["last_reconcile_utc"],
             "managed_hosts_domains": hosts_count,
@@ -255,8 +255,9 @@ class NazarGuardService(win32serviceutil.ServiceFramework):
         win32event.SetEvent(self.stop_event)
 
     def SvcDoRun(self):
+        self.ReportServiceStatus(win32service.SERVICE_START_PENDING)
         servicemanager.LogInfoMsg("NazarGuardService started.")
-        self.logger.info("NazarGuardService started (v1.3.0).")
+        self.logger.info("NazarGuardService started (v1.3.12).")
         self.ipc_server.start()
         cfg = load_json(CONFIG_PATH, {})
         ds_cfg = cfg.get("dns_server", {})
@@ -288,6 +289,7 @@ class NazarGuardService(win32serviceutil.ServiceFramework):
 
         if load_json(CONFIG_PATH, {}).get("agent", {}).get("enabled", True):
             self.agent_monitor.start()
+        self.ReportServiceStatus(win32service.SERVICE_RUNNING)
 
         while self.running:
             config = load_json(CONFIG_PATH, {})

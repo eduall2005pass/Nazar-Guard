@@ -219,7 +219,7 @@ if ($BuildInstaller) {
     if ($LASTEXITCODE -ne 0) {
         throw "Inno Setup compilation failed."
     }
-    $setupExe = Join-Path $DistDir "NazarGuard-Setup-1.3.1.exe"
+    $setupExe = Join-Path $DistDir "NazarGuard-Setup-1.3.12.exe"
     if (Test-Path $setupExe) {
         $setupHash = (Get-FileHash -Path $setupExe -Algorithm SHA256).Hash
         $setupMb   = [Math]::Round((Get-Item -Path $setupExe).Length / 1MB, 2)

@@ -41,7 +41,7 @@ if (-not $currentPrincipal.IsInRole([Security.Principal.WindowsBuiltInRole]::Adm
     throw "ERROR: Administrator privileges are required to install Nazar Guard machine-wide."
 }
 
-$AppVersion        = "1.3.1"
+$AppVersion        = "1.3.12"
 $ProjectRoot       = Split-Path -Parent $PSScriptRoot
 $InstallDir        = "C:\Program Files\NazarGuard"
 $ScriptsDest       = Join-Path $InstallDir "scripts"
