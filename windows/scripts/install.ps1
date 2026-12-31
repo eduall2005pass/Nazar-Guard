@@ -325,6 +325,9 @@ if ($SetSystemDns) {
     $dnsServers = @()
     if ($cfg.dns_server.enabled) {
         $dnsServers += @($cfg.dns_server.bind_ip)
+        if ($cfg.dns.ipv4_servers -and $cfg.dns.ipv4_servers.Count -gt 0) {
+            $dnsServers += @($cfg.dns.ipv4_servers[0])
+        }
     } else {
         if ($cfg.dns.ipv4_servers) { $dnsServers += $cfg.dns.ipv4_servers }
         if ($cfg.dns.ipv6_servers) { $dnsServers += $cfg.dns.ipv6_servers }
@@ -339,7 +342,8 @@ if ($SetSystemDns) {
     }
 }
 
-# 9. Start the service
+# 9. Configure auto-restart on crash and start the service
+& sc.exe failure $ServiceName reset= 60 actions= restart/2000/restart/2000/restart/5000 | Out-Null
 Start-Service -Name $ServiceName
 $svc = Get-Service -Name $ServiceName
 $svc.WaitForStatus("Running", [TimeSpan]::FromSeconds(25))

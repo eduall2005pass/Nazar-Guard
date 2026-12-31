@@ -24,6 +24,11 @@ from .blocklist_engine import (
 
 HOSTS_PATH = Path(r"C:\Windows\System32\drivers\etc\hosts")
 EDGE_POLICY_SUBKEY = r"SOFTWARE\Policies\Microsoft\Edge"
+CHROMIUM_DOH_SUBKEYS = (
+    r"SOFTWARE\Policies\Google\Chrome",
+    r"SOFTWARE\Policies\BraveSoftware\Brave",
+)
+FIREFOX_DOH_SUBKEY = r"SOFTWARE\Policies\Mozilla\Firefox\DNSOverHTTPS"
 POLICY_LIST_DIR = Path(r"C:\ProgramData\NazarGuard\config")
 EDGE_URL_BLOCKLIST_SUBKEY = r"SOFTWARE\Policies\Microsoft\Edge\URLBlocklist"
 FIREWALL_DOT_RULE_NAME = "NazarGuard - Block Bypass DNS-over-TLS (TCP 853)"
@@ -141,7 +146,20 @@ def apply_edge_policies(config: dict, keywords: List[str], logger: logging.Logge
     extensions = read_policy_list("extension_allowlist.txt")
     write_policy_list("ExtensionInstallAllowlist", extensions, keep_existing=True)
 
-    logger.info("Applied Microsoft Edge policies (%d URLBlocklist entries).", len(block))
+    if config.get("dns_server", {}).get("enabled", False):
+        # Prevent Chrome, Brave, and Firefox from bypassing local 127.0.0.1:53 DNS via DoH.
+        for subkey in CHROMIUM_DOH_SUBKEYS:
+            with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, subkey, 0, winreg.KEY_SET_VALUE) as bkey:
+                winreg.SetValueEx(bkey, "DnsOverHttpsMode", 0, winreg.REG_SZ, "off")
+                try:
+                    winreg.DeleteValue(bkey, "DnsOverHttpsTemplates")
+                except OSError:
+                    pass
+        with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, FIREFOX_DOH_SUBKEY, 0, winreg.KEY_SET_VALUE) as fkey:
+            winreg.SetValueEx(fkey, "Enabled", 0, winreg.REG_DWORD, 0)
+            winreg.SetValueEx(fkey, "Locked", 0, winreg.REG_DWORD, 1)
+
+    logger.info("Applied browser policies (%d URLBlocklist entries).", len(block))
 
 
 def read_policy_list(name: str) -> List[str]:

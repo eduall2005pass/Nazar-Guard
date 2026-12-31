@@ -167,12 +167,42 @@ def build_blocked_response(packet: bytes, qtype: int, question_end: int) -> byte
     return header + question
 
 
+def forward_dns_tcp(
+    packet: bytes,
+    host: str,
+    port: int,
+    timeout_seconds: float = 2.5,
+) -> Optional[bytes]:
+    """Forward a raw DNS query over TCP (used when UDP response is truncated)."""
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    with socket.socket(family, socket.SOCK_STREAM) as sock:
+        sock.settimeout(timeout_seconds)
+        sock.connect((host, port))
+        sock.sendall(struct.pack("!H", len(packet)) + packet)
+        raw_len = b""
+        while len(raw_len) < 2:
+            chunk = sock.recv(2 - len(raw_len))
+            if not chunk:
+                return None
+            raw_len += chunk
+        msg_len = struct.unpack("!H", raw_len)[0]
+        if msg_len == 0:
+            return None
+        data = b""
+        while len(data) < msg_len:
+            chunk = sock.recv(msg_len - len(data))
+            if not chunk:
+                break
+            data += chunk
+        return data if len(data) == msg_len else None
+
+
 def forward_dns_query(
     packet: bytes,
     upstreams: Sequence[Tuple[str, int]],
     timeout_seconds: float = 2.5,
 ) -> Optional[bytes]:
-    """Forward a raw DNS UDP query to upstream resolvers in order."""
+    """Forward a raw DNS UDP query to upstream resolvers in order, falling back to TCP if truncated."""
     for host, port in upstreams:
         family = socket.AF_INET6 if ":" in host else socket.AF_INET
         try:
@@ -180,6 +210,10 @@ def forward_dns_query(
                 sock.settimeout(timeout_seconds)
                 sock.sendto(packet, (host, port))
                 response, _ = sock.recvfrom(4096)
+                if len(response) >= 3 and (response[2] & 0x02):
+                    tcp_resp = forward_dns_tcp(packet, host, port, timeout_seconds=timeout_seconds)
+                    if tcp_resp is not None:
+                        return tcp_resp
                 return response
         except OSError:
             continue
