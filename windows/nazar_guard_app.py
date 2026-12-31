@@ -173,8 +173,11 @@ class NazarGuardApp:
         self.root.configure(bg=BG_ROOT)
 
         self.is_admin = False
+        self.service_online = False
         self.protection_enabled = True
         self.update_lists: dict[str, str] = {}
+        self._polling_update = False
+        self._last_progress_sig = None
         self.active_tab = "overview"
         self.logo_img: tk.PhotoImage | None = None
         self._filters_key = None
@@ -838,11 +841,19 @@ class NazarGuardApp:
                 ).pack(anchor="w", pady=(2, 0))
 
             if fid in self.update_lists:
+                list_msg = self.update_lists[fid]
+                msg_low = list_msg.lower()
+                if "failed" in msg_low:
+                    msg_fg = FG_WARN
+                elif "downloading" in msg_low:
+                    msg_fg = FG_BLUE
+                else:
+                    msg_fg = FG_MINT
                 tk.Label(
                     left,
-                    text=self.update_lists[fid],
+                    text=list_msg,
                     bg=BG_CARD,
-                    fg=FG_MINT,
+                    fg=msg_fg,
                     font=(FONT_FAMILY, 8, "bold"),
                     wraplength=580,
                     justify="left",
@@ -971,19 +982,71 @@ class NazarGuardApp:
             return False
         running = bool(resp.get("running"))
         self.update_lists = resp.get("lists", {})
-        self.update_var.set(resp.get("message", ""))
+        total_lists = int(resp.get("total_lists", 0) or 0)
+        completed_lists = int(resp.get("completed_lists", 0) or 0)
+        new_domains_total = int(resp.get("new_domains_total", 0) or 0)
+        msg = resp.get("message", "")
+        if running and new_domains_total > 0 and "new" not in msg.lower():
+            msg = f"{msg} · +{new_domains_total:,} new"
+        self.update_var.set(msg)
         self.update_btn.configure(
             state="disabled" if running else "normal",
             text="Updating..." if running else "Update lists now",
         )
         self.filter_retry_btn.configure(state="disabled" if running else "normal")
-        if running and not self.progress.winfo_ismapped():
-            self.progress.pack(fill="x", pady=(8, 0))
-            self.progress.start(12)
-        elif not running:
+        if running:
+            if not self.progress.winfo_ismapped():
+                self.progress.pack(fill="x", pady=(8, 0))
+            if total_lists > 0:
+                self.progress.stop()
+                self.progress.configure(mode="determinate", maximum=total_lists, value=min(completed_lists, total_lists))
+            else:
+                self.progress.configure(mode="indeterminate")
+                self.progress.start(12)
+            if not self._polling_update:
+                self._polling_update = True
+                self.root.after(750, self._poll_update_progress)
+        else:
             self.progress.stop()
             self.progress.pack_forget()
+            self._polling_update = False
         return running
+
+    def _poll_update_progress(self) -> None:
+        resp = send_ipc_request("get_update_status")
+        if not resp.get("ok"):
+            self._polling_update = False
+            return
+        running = bool(resp.get("running"))
+        self.update_lists = resp.get("lists", {})
+        total_lists = int(resp.get("total_lists", 0) or 0)
+        completed_lists = int(resp.get("completed_lists", 0) or 0)
+        sig = (completed_lists, tuple(sorted(self.update_lists.items())))
+        if sig != self._last_progress_sig:
+            self._last_progress_sig = sig
+            self._render_filters(send_ipc_request("get_filter_lists"))
+
+        new_domains_total = int(resp.get("new_domains_total", 0) or 0)
+        msg = resp.get("message", "")
+        if running and new_domains_total > 0 and "new" not in msg.lower():
+            msg = f"{msg} · +{new_domains_total:,} new"
+        self.update_var.set(msg)
+
+        if running:
+            if not self.progress.winfo_ismapped():
+                self.progress.pack(fill="x", pady=(8, 0))
+            if total_lists > 0:
+                self.progress.stop()
+                self.progress.configure(mode="determinate", maximum=total_lists, value=min(completed_lists, total_lists))
+            self.update_btn.configure(state="disabled", text="Updating...")
+            self.filter_retry_btn.configure(state="disabled")
+            self.root.after(750, self._poll_update_progress)
+        else:
+            self._polling_update = False
+            self._last_progress_sig = None
+            self.progress.stop()
+            self.progress.pack_forget()
+            self.refresh()
 
     @staticmethod
     def _sync_listbox(box: tk.Listbox, items: list) -> None:
@@ -999,6 +1062,7 @@ class NazarGuardApp:
                 err_msg = "Service is stopped — start 'NazarGuardService' in Services or reinstall as Admin."
             else:
                 err_msg = err_raw
+            self.service_online = False
             self.pill_var.set("● Offline")
             self.pill_lbl.configure(fg=FG_DANGER, bg=BG_PILL_ERR)
             self.status_title_var.set("NazarGuardService is not running")
@@ -1008,6 +1072,7 @@ class NazarGuardApp:
             self.start_svc_btn.pack(side="left")
             return False
 
+        self.service_online = True
         self.is_admin = st.get("role") == "administrator"
         self.protection_enabled = bool(st.get("protection_enabled", True))
 
@@ -1149,7 +1214,8 @@ class NazarGuardApp:
             messagebox.showerror("Error", str(exc))
 
     def _poll_service_start(self, attempt: int) -> None:
-        if self.refresh():
+        self.refresh()
+        if self.service_online:
             self.update_var.set("NazarGuardService is running.")
             return
         if attempt < 10:

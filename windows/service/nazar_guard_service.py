@@ -73,8 +73,11 @@ def run_enforcement_cycle(logger: logging.Logger, force_download: bool = False, 
     list_state = state.setdefault("lists", {})
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
+    enabled_presets = [p for p in config.get("filter_lists", []) if p.get("enabled", False)]
+    due_count = 0
     if force_download:
-        update_status.begin()
+        due_count = len(enabled_presets)
+        update_status.begin(total_lists=due_count)
     protection_enabled = bool(config.get("protection_enabled", True))
     if not protection_enabled:
         if dns_matcher is not None:
@@ -140,6 +143,7 @@ def run_enforcement_cycle(logger: logging.Logger, force_download: bool = False, 
             name = preset.get("name", preset_id)
             update_status.item(preset_id, name, "Downloading...")
             try:
+                prev_domains = set(load_cached_domains(cache_file)) if cache_file.exists() else set()
                 parsed, new_entry, unchanged = download_filter_with_fallback(
                     preset.get("urls", []),
                     entry,
@@ -148,17 +152,48 @@ def run_enforcement_cycle(logger: logging.Logger, force_download: bool = False, 
                 )
                 new_entry["checked_ts"] = now_ts
                 if not unchanged and parsed is not None:
+                    new_set = set(parsed.blocks)
+                    added = len(new_set - prev_domains)
+                    removed = len(prev_domains - new_set)
                     save_cached_domains(cache_file, parsed.blocks)
-                    logger.info("Updated list '%s': %d domains", preset_id, len(parsed.blocks))
-                    update_status.item(preset_id, name, f"Updated: {len(parsed.blocks):,} domains")
+                    logger.info(
+                        "Updated list '%s': %d domains (+%d new, -%d removed)",
+                        preset_id,
+                        len(new_set),
+                        added,
+                        removed,
+                    )
+                    if removed > 0:
+                        msg = f"Updated: {len(new_set):,} domains (+{added:,} new, -{removed:,})"
+                    else:
+                        msg = f"Updated: {len(new_set):,} domains (+{added:,} new)"
+                    update_status.item(
+                        preset_id,
+                        name,
+                        msg,
+                        done=True,
+                        new_domains=added,
+                        list_domains=len(new_set),
+                    )
                 else:
-                    update_status.item(preset_id, name, "Already up to date")
+                    update_status.item(
+                        preset_id,
+                        name,
+                        f"Already up to date ({len(prev_domains):,} domains)",
+                        done=True,
+                        list_domains=len(prev_domains),
+                    )
                 list_state[preset_id] = new_entry
             except Exception as exc:
                 entry["checked_ts"] = now_ts
                 entry["last_error"] = str(exc)
                 list_state[preset_id] = entry
-                update_status.item(preset_id, name, f"Failed (old list kept): {exc}")
+                update_status.item(
+                    preset_id,
+                    name,
+                    f"Failed (old list kept): {exc}",
+                    done=True,
+                )
                 logger.warning("Failed updating list '%s' (retaining previous cache): %s", preset_id, exc)
 
         all_blocked.extend(load_cached_domains(cache_file))
@@ -194,7 +229,14 @@ def run_enforcement_cycle(logger: logging.Logger, force_download: bool = False, 
     state["allowlist_count"] = len(allowlist)
     state["protection_enabled"] = True
     save_json(STATE_PATH, state)
-    update_status.finish()
+    added_total = int(update_status.snapshot().get("new_domains_total", 0))
+    if dns_blocked_count > 0:
+        summary = f"Update finished at {datetime.now():%H:%M:%S} · {dns_blocked_count:,} unique blocked domains"
+        if added_total > 0:
+            summary += f" (+{added_total:,} new)"
+        update_status.finish(summary)
+    else:
+        update_status.finish()
 
     PUBLIC_SYNC_PATH.parent.mkdir(parents=True, exist_ok=True)
     save_json(
