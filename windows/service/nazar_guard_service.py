@@ -263,51 +263,56 @@ class NazarGuardService(win32serviceutil.ServiceFramework):
         win32event.SetEvent(self.stop_event)
 
     def SvcDoRun(self):
+        self.ReportServiceStatus(win32service.SERVICE_START_PENDING)
         servicemanager.LogInfoMsg("NazarGuardService started.")
-        self.logger.info("NazarGuardService started (v1.4.9).")
-        self.ipc_server.start()
+        self.logger.info("NazarGuardService started (v1.4.10).")
+        try:
+            self.ipc_server.start()
+        except Exception as exc:
+            self.logger.exception("Failed to start IPC server: %s", exc)
+            servicemanager.LogErrorMsg(f"NazarGuardService IPC error: {exc}")
         cfg = self._load_config()
         ds_cfg = cfg.get("dns_server", {})
         if ds_cfg.get("enabled", True):
-            for attempt in range(1, 4):
-                try:
-                    self.dns_server = LocalDnsServer(
-                        self.dns_matcher,
-                        bind_ip=str(ds_cfg.get("bind_ip", "127.0.0.1")),
-                        port=int(ds_cfg.get("port", 53)),
-                        upstreams=ds_cfg.get("upstreams", ["1.1.1.3", "1.0.0.3", "94.140.14.15", "94.140.15.16"]),
-                        timeout_seconds=float(ds_cfg.get("upstream_timeout_seconds", 2.5)),
-                        logger=self.logger,
-                    )
-                    self.dns_server.start()
-                    break
-                except Exception as exc:
-                    self.dns_server = None
-                    self.logger.exception("Failed to start local DNS server (attempt %d/3): %s", attempt, exc)
-                    if attempt < 3:
-                        time.sleep(1.5)
-                    else:
-                        servicemanager.LogErrorMsg(f"NazarGuardService DNS bind error: {exc}")
-        try:
-            run_enforcement_cycle(self.logger, force_download=False, dns_matcher=self.dns_matcher)
-        except Exception as exc:
-            self.logger.exception("Initial enforcement cycle failed: %s", exc)
-            servicemanager.LogErrorMsg(f"NazarGuardService initial cycle error: {exc}")
+            try:
+                self.dns_server = LocalDnsServer(
+                    self.dns_matcher,
+                    bind_ip=str(ds_cfg.get("bind_ip", "127.0.0.1")),
+                    port=int(ds_cfg.get("port", 53)),
+                    upstreams=ds_cfg.get("upstreams", ["1.1.1.3", "1.0.0.3", "94.140.14.15", "94.140.15.16"]),
+                    timeout_seconds=float(ds_cfg.get("upstream_timeout_seconds", 2.5)),
+                    logger=self.logger,
+                )
+                self.dns_server.start()
+            except Exception as exc:
+                self.dns_server = None
+                self.logger.exception("Initial DNS bind failed (will retry in loop): %s", exc)
 
-        if self._load_config().get("agent", {}).get("enabled", True):
-            self.agent_monitor.start()
+        if cfg.get("agent", {}).get("enabled", True):
+            try:
+                self.agent_monitor.start()
+            except Exception as exc:
+                self.logger.exception("Failed to start agent monitor: %s", exc)
 
+        # Report RUNNING immediately so Windows SCM never times out waiting for downloads.
+        self.ReportServiceStatus(win32service.SERVICE_RUNNING)
+
+        first_cycle = True
         while self.running:
             config = self._load_config()
-            interval_ms = max(15, int(config.get("reconcile_interval_seconds", 60))) * 1000
-            rc = win32event.WaitForMultipleObjects(
-                [self.stop_event, self.wake_event], False, interval_ms
-            )
-            if rc == win32event.WAIT_OBJECT_0:
-                break
-            force = self.force_download_flag.is_set()
-            if force:
-                self.force_download_flag.clear()
+            if first_cycle:
+                first_cycle = False
+                force = False
+            else:
+                interval_ms = max(15, int(config.get("reconcile_interval_seconds", 60))) * 1000
+                rc = win32event.WaitForMultipleObjects(
+                    [self.stop_event, self.wake_event], False, interval_ms
+                )
+                if rc == win32event.WAIT_OBJECT_0:
+                    break
+                force = self.force_download_flag.is_set()
+                if force:
+                    self.force_download_flag.clear()
             if config.get("dns_server", {}).get("enabled", True) and self.dns_server is None:
                 ds_cfg = config.get("dns_server", {})
                 try:
